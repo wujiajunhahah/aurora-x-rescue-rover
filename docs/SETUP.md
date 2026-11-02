@@ -8,10 +8,11 @@
 .venv/bin/pytest && .venv/bin/ruff check .
 ```
 - Python 3.10+。Mac 上 PyTorch 可用 `device="mps"`，实测 YOLO26n 约 19.5 ms/帧（640×480）。
-- 权重 `yolo26n.pt` 首次使用时由 ultralytics 自动下载到当前目录；放在 `models/`（不入库）。
+- 权重 `models/yolo26n.pt` 已在仓库里（摄像头热点没有外网，不要依赖自动下载）。
 
 ## 2. Arduino 固件
-需要：`arduino-cli`（`brew install arduino-cli`）和 `arduino:avr` 核心。
+需要：`arduino-cli`（Mac：`brew install arduino-cli`）和 `arduino:avr` 核心（`arduino-cli core install arduino:avr` 需要联网，在连摄像头热点之前做）。
+串口驱动（CH340）：Windows 用 `vendor/roboduino-v2/8.软件资源/软件工具/CH341SER.EXE`（打包在同目录 zip 里，安装步骤见 `2.环境搭建/01.串口驱动安装`）；Mac 上插线后 `ls /dev/cu.*` 能看到 `cu.usbserial-*` 就不用装，装了 WCH 的 CH34x 驱动会多出 `cu.wchusbserial*`（本项目 Mac 两者都有，上传用 `cu.wchusbserial*`）。驱动官方来源是沁恒 WCH 官网，未放进仓库。
 ```bash
 arduino-cli core install arduino:avr
 ./scripts/build_firmware.sh                       # 只编译

@@ -3,7 +3,8 @@
 Yahboom Roboduino V2 + 固定模糊膜 + OpenCV 增强 + YOLO26n：小车自主 搜索 → 对准 → 靠近 → 在设定距离停车，
 电脑屏幕同步显示原始模糊画面与增强后的检测画面。
 
-> **私有仓库**，仅限项目组使用（内含厂商示例固件）。
+> **私有仓库**，仅限项目组使用（内含厂商资料与示例固件，不要改成公开）。
+> 组员只需要这个仓库：官方资料、驱动、APP、权重、组装视频都在里面，见 [`docs/VENDOR_RESOURCES.md`](docs/VENDOR_RESOURCES.md)。
 
 ## 先看这里
 | 你是 | 先读 |
@@ -32,6 +33,8 @@ git switch dev
 AGENTS.md  CLAUDE.md        代理入口上下文
 docs/                       进度、架构、协议、流程、决策、原始计划
 firmware/car_wifi_control/  Uno 固件
+vendor/roboduino-v2/        官方资料、示例代码、驱动、APP、组装视频（仅限内部，仓库必须私有）
+models/yolo26n.pt           YOLO26n 预训练权重
 arduino-libs/               固定版本的开源 Arduino 库
 src/search_car/             电脑端 Python 包
 tests/  tools/  scripts/    测试 / 需硬件的探测脚本 / 构建脚本

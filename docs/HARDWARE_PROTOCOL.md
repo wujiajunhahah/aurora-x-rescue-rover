@@ -53,3 +53,13 @@ Reset 键重启。
 3. `arduino-cli` 每次启动要加载 ESP32 平台，约 100 秒，属正常，命令放后台跑。
 4. 官方库版本：PWM Servo Driver 3.0.2、IRremote 4.3.1、BusIO 1.16.0、NeoPixel 1.12.2；其他版本未验证。
 5. 摄像头热点无外网 → 演示全程本地运行，不依赖云端。
+
+## 7. 如何复现「从 APP 得到接口」
+官方文档没有公开电脑端接口。`yahboomcam.apk` 是网页打包的应用，接口在它的前端 JS 里（只读代码，不改动 APP）。
+```bash
+mkdir /tmp/yb_apk && unzip -q vendor/roboduino-v2/apps/yahboomcam.apk -d /tmp/yb_apk
+cd /tmp/yb_apk/assets/apps/H5E095020/www/public/js
+grep -o -E '.{0,40}(/stream|/ws`|\$[0-9],0,0,0#|camport|ctrport).{0,60}' index-XuC6ZVf_.js | head
+```
+可见：视频 `http://<ip>:<camport=81>/stream`；控制 `ws://<ip>:<ctrport=2080>/ws`；按钮对应 `$1,0,0,0#` 等指令；
+镜像/翻转为 `@vflip:1@`、`@mirror:1@`。固件侧的对应关系见 `firmware/car_wifi_control/car_wifi_control.ino` 里的 `OmniDirectionalCar` 枚举和 `setCarMove`。
