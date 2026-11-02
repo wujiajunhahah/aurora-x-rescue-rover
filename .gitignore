@@ -1,0 +1,36 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# 大文件与采集数据：不进仓库（见 docs/WORKFLOW.md 的数据约定）
+models/*.pt
+models/*.onnx
+captures/
+data/
+datasets/
+runs/
+*.mp4
+*.mov
+*.avi
+
+# 本地构建与敏感信息
+build/
+*.hex
+*.elf
+.env
+*.local.json
+wifi_credentials.*
+
+# 厂商原始资料（版权，不重新分发；获取方式见 docs/VENDOR_RESOURCES.md）
+vendor/
+Roboduino-V2/
+*.STEP
+*.apk

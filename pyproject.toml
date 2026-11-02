@@ -1,0 +1,16 @@
+[project]
+name = "search-car"
+version = "0.1.0"
+description = "低能见度视觉搜索小车：电脑端视觉与控制程序"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
