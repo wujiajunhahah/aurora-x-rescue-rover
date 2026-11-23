@@ -56,6 +56,15 @@ class PatrolConfig:
     body_step_deg: float = 120.0
     drive: bool = True  # False：只转摄像头舵机找，车轮一概不动（桌面实验用）
     max_revolutions: int = 2
+    keep_searching: bool = (
+        False  # True：扫完一整圈没找到不结束，重置覆盖图接着找（演示用，控制台默认开）
+    )
+    # ---- 转身途中发现目标就刹车 ----
+    turn_interrupt: bool = True
+    interrupt_unseen: float = (
+        0.3  # 只有落在「还没看过」的方向（覆盖图概率高于它）才刹车，避免被同一处误检反复叫停
+    )
+    stop_latency_s: float = 0.15  # 停车指令从电脑到车的延迟（预测刹停后目标方位用）
     # ---- 确认 ----
     min_conf: float = 0.45  # 扫描时：置信度至少这么高才算候选
     track_conf: float = 0.25  # 确认/对准/靠近时：已经锁定目标，门槛放低，避免时有时无就跟丢
@@ -150,6 +159,9 @@ class _Rotation:
     chunks: list[int]
     next_at: float = 0.0
     kind: str = "rotate"  # rotate / forward
+    t0: float = 0.0  # 开始转的时刻
+    deg: float = 0.0  # 计划转角（画面坐标，正 = 视线向右）
+    heading0: float = 0.0  # 开始转时的车头朝向估计
 
 
 @dataclass
@@ -250,6 +262,12 @@ class Patrol:
             if not self.active:
                 return
             if self._rot is not None:
+                if (
+                    self.s.phase == "TURN"
+                    and self.cfg.turn_interrupt
+                    and self._turn_interrupted(now)
+                ):
+                    return
                 self._step_rotation(now)
                 return
             frames, self._frames = self._frames, []
@@ -370,9 +388,9 @@ class Patrol:
                 self._next_viewpoint(now)
         elif ph == "CONFIRM":
             rel = self._rel_of(det) if det is not None else None
-            if (
-                rel is not None
-                and abs(rel - (self.s.last_rel or rel)) <= self.cfg.confirm_max_jump_deg
+            if rel is not None and (
+                self.s.confirm_hits == 0
+                or abs(rel - self.s.last_rel) <= self.cfg.confirm_max_jump_deg
             ):
                 self.s.confirm_hits += 1
                 self.s.last_rel = rel
@@ -427,14 +445,23 @@ class Patrol:
         self.s.sector += 1
         sectors_per_rev = math.ceil(360.0 / self.cfg.body_step_deg)
         done_rev = self.s.sector >= sectors_per_rev
-        if done_rev and max(self.p) < self.cfg.residual_done:
+        swept = done_rev and max(self.p) < self.cfg.residual_done
+        if self.cfg.keep_searching and (swept or self.s.sector >= sectors_per_rev):
+            self.p, self.s.sector = [1.0] * self.cfg.bins, 0
+            self._event("No target in a full sweep, searching again")
+        elif swept:
             self._finish("NOT_FOUND", "Scanned all directions, no target")  # 琥珀色，不是警笛
             return
-        if self.s.sector >= sectors_per_rev * self.cfg.max_revolutions:
+        elif self.s.sector >= sectors_per_rev * self.cfg.max_revolutions:
             self._finish("NOT_FOUND", f"No target after {self.cfg.max_revolutions} revolutions")
             return
         self.s.phase = "TURN"
         self.s.message = f"Turning {self.cfg.body_step_deg:.0f} deg to the next sector"
+        # 先「扭头」：摄像头转向转动方向一侧，新方向一进视野就能看到（转身途中发现目标会刹车）
+        lead = max(self.cfg.viewpoints, key=lambda v: self._pan(v) * self.cfg.body_step_deg)
+        if lead != self.s.servo:
+            self.s.servo, self._win_sig = lead, None
+            self.act.set_servo(lead)
         self._start_rotation(now, self.cfg.body_step_deg)
 
     def _check_timeouts(self, now: float) -> None:
@@ -463,10 +490,13 @@ class Patrol:
             c = min(total, self.cfg.max_pulse_ms)
             chunks.append(max(int(round(c)), self.cfg.min_pulse_ms))
             total -= c
-        self.heading += direction * sum(chunks) / 1000 * self._rate()
+        planned = direction * sum(chunks) / 1000 * self._rate()
+        heading0, self.heading = self.heading, self.heading + planned
         self._win_sig = None
         # direction 是画面坐标里的方向；rot_sign 把它换成「左转/右转」指令（自检会纠正它）
-        self._rot = _Rotation(direction * self.rot_sign, chunks, next_at=now)
+        self._rot = _Rotation(
+            direction * self.rot_sign, chunks, next_at=now, t0=now, deg=planned, heading0=heading0
+        )
         self._step_rotation(now)
 
     def _step_rotation(self, now: float) -> None:
@@ -484,6 +514,49 @@ class Patrol:
             self._finish("ABORTED", "Blocked by emergency stop")
             return
         rot.next_at = now + ms / 1000 + self.cfg.pulse_gap_s
+
+    # ---------------- 转身途中刹车 ----------------
+    def _turned_at(self, rot: _Rotation, t: float) -> float:
+        """t 时刻这次转动已经转了多少度（画面坐标，带正负）。"""
+        done = min(abs(rot.deg), self._rate() * max(0.0, t - rot.t0))
+        return math.copysign(done, rot.deg)
+
+    def _turn_interrupted(self, now: float) -> bool:
+        """车身大步转向时也看每一帧：新方向上出现目标就立即停车，舵机转过去确认。"""
+        rot, width = self._rot, 360.0 / self.cfg.bins
+        frames, self._frames = self._frames, []
+        for t, dets, _sig in frames:
+            det = self._best(dets)
+            if det is None or t < rot.t0:
+                continue
+            t_cap = t - self.cfg.frame_latency_s  # 这帧实际拍摄的时刻
+            offset = self._pan(self.s.servo) + (det.cx - 0.5) * self.cfg.hfov_deg
+            bearing = rot.heading0 + self._turned_at(rot, t_cap) + offset  # 目标的世界方位
+            if self.p[int((bearing % 360) // width) % self.cfg.bins] < self.cfg.interrupt_unseen:
+                continue  # 刚看过、判定没有目标的方向：不为它刹车
+            self._rot = None
+            self.act.stop()
+            t_stop = now + self.cfg.stop_latency_s
+            self.heading = rot.heading0 + self._turned_at(rot, t_stop)
+            rel = bearing - self.heading  # 刹停后目标相对车头的方位（扣掉延迟期间多转的角度）
+            self._event(f"Target spotted while turning, stopped (predicted {rel:+.0f} deg)")
+            self._begin_here(now)
+            self.s.phase, self.s.confirm_hits, self.s.confirm_misses = "CONFIRM", 0, 0
+            self.s.last_rel = rel
+            self._recenter(now, rel)
+            settle = now + self.cfg.body_settle_s + self.cfg.frame_latency_s
+            self.s.ready_at, self.s.view_started = max(self.s.ready_at, settle), now
+            self.s.message = f"Spotted something at {rel:+.0f} deg while turning, confirming"
+            return True
+        return False
+
+    def _begin_here(self, now: float) -> None:
+        """在当前朝向开一个新扇区（转身被打断时用），确认失败就从这里接着扫。"""
+        order = list(self.cfg.viewpoints)
+        if self.s.servo != order[0]:
+            order.reverse()
+        self.s.vp_order, self.s.vp_idx = order, 0
+        self._frames.clear()
 
     def _after_rotation(self, now: float) -> None:
         self._frames.clear()

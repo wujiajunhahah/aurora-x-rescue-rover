@@ -160,6 +160,7 @@ class App:
         self.target = target
         self.patrol_cfg = load_patrol_config(target)
         self.patrol_cfg.drive = drive
+        self.patrol_cfg.keep_searching = True  # 演示：没找到就一直找，直到按停止
         self.actuator = ControllerActuator(self.ctl, drive)
         self.patrol = Patrol(self.actuator, self.patrol_cfg, log=self.ctl._note)
         self.detector_kind = "mock" if mock and detector == "auto" else detector

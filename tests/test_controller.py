@@ -161,6 +161,7 @@ def test_auto_calibration_on_simulator_measures_true_values():
     """模拟器里跑一遍真实的标定流程：视场角、转速接近模拟世界的真值，且不写真车配置。"""
     from pathlib import Path
 
+    pytest.importorskip("cv2")  # CI 不装 OpenCV
     from search_car.server import App
 
     cfg_file = Path(__file__).resolve().parents[1] / "config" / "patrol.json"

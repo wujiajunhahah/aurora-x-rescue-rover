@@ -80,7 +80,8 @@ class Sim:
         return True
 
     def stop(self):
-        pass
+        cut = self.t + 0.03  # 停车指令延迟后，进行中的动作被截断（固件立即停车）
+        self.segments = [(t0, min(t1, max(t0, cut)), k, w) for t0, t1, k, w in self.segments]
 
     def signal(self, pattern):
         self.signals.append((self.t, pattern))
@@ -389,3 +390,43 @@ def test_uncalibrated_car_still_faces_target():
             assert sim.facing_error() <= 15
     print(f"\nuncalibrated car: locked {locked / n:.1%}")
     assert locked / n >= 0.85
+
+
+def test_target_seen_mid_turn_stops_the_turn():
+    """目标在车身大步转向途中进入画面：立即刹车、舵机转过去确认，而不是把 120° 转完。"""
+    n, interrupted, locked, overrun = 60, 0, 0, []
+    for seed in range(n):
+        cfg = PatrolConfig(approach=False)
+        sim = Sim(cfg, random.Random(seed))
+        sim.target = wrap(sim.yaw + 150)  # 第一个扇区（约 ±87°）看不到，第一次转身途中才进入画面
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0)
+        loop(sim, patrol, 60.0)
+        locked += patrol.s.result == "LOCKED"
+        hit = next((e for e in patrol.events if "spotted while turning" in e), None)
+        if hit:
+            interrupted += 1
+            t_hit = float(hit.split("s", 1)[0])
+            # 发现之后 0.5 s 内车还转了多少（只该剩下停车指令的延迟）
+            after = sum(
+                abs(w) * max(0.0, min(t1, t_hit + 0.5) - max(t0, t_hit))
+                for t0, t1, k, w in sim.segments
+                if k == "rot"
+            )
+            overrun.append(after)
+    worst = max(overrun) if overrun else 0.0
+    print(f"\nmid-turn: interrupted {interrupted}/{n}, overrun {worst:.1f} deg, locked {locked}")
+    assert interrupted / n >= 0.6
+    assert worst <= 10.0, "发现目标后不应该继续大角度转动"
+    assert locked / n >= 0.95
+
+
+def test_keep_searching_never_gives_up():
+    """演示模式：没有目标也一直找（扫完一圈重置覆盖图），直到用户按停止。"""
+    patrol, sim = run(
+        1, target=False, cfg=PatrolConfig(approach=False, keep_searching=True), limit=200
+    )
+    assert patrol.active and patrol.s.phase in ("SCAN", "CONFIRM", "TURN")
+    assert sum("searching again" in e for e in patrol.events) >= 2
+    patrol.stop("Stopped by user", by_user=True)
+    assert patrol.s.result == "ABORTED"
