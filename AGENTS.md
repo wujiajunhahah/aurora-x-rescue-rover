@@ -32,7 +32,9 @@
 - 控制：`ws://192.168.4.1:2080/ws`，每条指令新建连接、发送、关闭
 - 指令：`$1,0,0,0#` 前进 · `$2` 后退 · `$3` 左移 · `$4` 右移 · `$5` 左旋 · `$6` 右旋 · `$7` 停止（编码见 `src/search_car/protocol.py`）
 - 电脑要连摄像头热点 `Yahboom_ESP32_WIFI`（无外网）；开着代理软件的 TUN 模式会截获发往 192.168.4.1 的连接，测试前关掉
-- 官方固件没有超时停车和测距；停车保护要加在小车本地（方案见 ARCHITECTURE）
+- 官方固件没有超时停车和测距；本项目固件 v2 已加（见 HARDWARE_PROTOCOL，未实车验证）
+- 巡检设计与参数：`docs/PATROL.md`；改巡检逻辑后必须跑 `pytest tests/test_patrol.py`（仿真成功率断言）
+- 声光提示：`docs/SIGNALS.md`；「到达」只能在真正到达时触发（D-007、D-012），改动时别破坏这个约束
 
 ## 5. 常用命令
 ```bash
@@ -41,6 +43,8 @@
 .venv/bin/ruff check .             # 静态检查
 ./scripts/build_firmware.sh        # 编译固件（arduino-cli 启动约 100 秒，属正常）
 PORT=/dev/cu.wchusbserial140 ./scripts/build_firmware.sh --upload   # 上传（先拔摄像头线！）
+./scripts/run_console.sh --mock    # 手机/电脑控制台（模拟器）；真机去掉 --mock，见 docs/APP.md
+.venv/bin/python tools/calibrate_camera.py servo|rotate|detect   # 巡检标定（需控制台服务在跑）
 ```
 
 ## 6. 工作完成时
