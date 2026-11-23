@@ -110,6 +110,17 @@
     </div>
 
     <div class="tab on" id="tab-sensors">
+      <div class="card" id="preflight">
+        <div class="card-h"><b>Preflight check</b><span class="tag" id="tagPre">checking</span></div>
+        <ul class="checks" id="preList"></ul>
+        <small class="muted">Wheels lifted? Tap each and watch the wheels (0.2 s):</small>
+        <div class="pre-wheels">
+          <button class="mini wide" data-pulse="forward">Forward</button>
+          <button class="mini wide" data-pulse="rotate_left">Turn left</button>
+          <button class="mini wide" data-pulse="rotate_right">Turn right</button>
+        </div>
+        <div class="row"><small id="calInfo">Calibrates automatically on the first Start.</small><button class="mini wide" id="btnCal">Calibrate now</button></div>
+      </div>
       <div class="card">
         <div class="card-h"><b>Ultrasonic</b><span class="tag" id="tagUs">no data</span></div>
         <div class="meter"><div class="mfill" id="usFill"></div><i class="mk" style="left:10%" title="15 cm"></i><i class="mk ok" style="left:20%" title="30 cm"></i></div>

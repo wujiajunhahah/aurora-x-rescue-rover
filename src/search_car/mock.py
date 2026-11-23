@@ -41,6 +41,7 @@ class MockWorld:
         self._last = time.monotonic()
 
     def apply_text(self, text: str) -> None:
+        self.step()  # 先把到这一刻为止的运动算完，再换指令（否则停车会吞掉最后一段转动）
         m = re.fullmatch(r"\$(\d),(\d+),(\d+),0#", text)
         if m:
             code, ms = int(m.group(1)), int(m.group(2))

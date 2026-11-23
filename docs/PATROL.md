@@ -71,15 +71,14 @@ NOT_FOUND  至少扫完一整圈且所有方位都看过，或扫满 2 圈
 在控制台模拟器里（转速故意快 12%、视场角 62° 而配置按 55°）端到端跑通：开局人在左后方，
 扫完 2 个朝向后在第 3 个朝向找到，约 14 s 锁定，车头误差约 2°。
 
-## 5. 上车标定（顺序不能乱）
-前提：固件 v2 已上传；控制台服务在跑（`./scripts/run_console.sh`）；车轮着地、周围 1 m 内没有障碍。
-```bash
-.venv/bin/python tools/calibrate_camera.py servo    # 视场角 + 舵机方向；取下模糊膜，对着有纹理、2 m 外的场景
-.venv/bin/python tools/calibrate_camera.py rotate   # 原地转速；会右转 5 次，每次 250 ms
-.venv/bin/python tools/calibrate_camera.py detect   # 装上模糊膜，人站在 1/2/3 m、正面/侧面各测一次，取最低值
-```
-每次结果写入 `config/patrol.json`，重启服务生效。模拟器里验证过工具：视场角测得 60.8°（真值 62°），
-舵机方向正确，转速约 79°/s（真值 78.4°/s）。
+## 5. 上车标定（自动）
+前提：固件 v2 已上传；控制台服务在跑；车轮着地、周围 1 m 内没有障碍。
+- 第一次点 Start 巡检时自动先标定（`src/search_car/calibrate.py`）：舵机 84°↔96° 测视场角和 `pan_sign`，
+  车身原地左右交替 6 个 250 ms 脉冲测转速和 `rotate_sign`（转完大致回到原朝向）。结果立即生效并写入 `config/patrol.json`。
+- 也可以手动：Sensors → Preflight → Calibrate now，或 `../.venv/bin/python tools/calibrate_camera.py auto`。
+- 检测率：`tools/calibrate_camera.py detect`（装上模糊膜，目标放在 1/2/3 m，取最低值）。
+- 模拟器验证（2026-11-23，3 次）：视场角 60.6°~61.4°（真值 62°），转速 79~81°/s（真值 78.4°/s），方向都正确。
+  模拟器模式下标定结果只在内存里生效，不写配置文件。
 
 ## 6. 和视觉同学的接口
 检测器只要实现 `Detector.detect(frame_bgr) -> list[Detection]`（`vision.py`），坐标归一化到 0~1：

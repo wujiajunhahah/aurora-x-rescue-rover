@@ -17,6 +17,9 @@ from .protocol import CONTROL_URL, Motion, encode_motion, encode_servo
 
 SERVO_MIN, SERVO_MAX, SERVO_CENTER = 35, 145, 90  # 与固件限位一致，避免摄像头撞到拓展板
 MAX_PULSE_MS = 1000
+# 电脑补发停车的时刻 = 脉冲真正发出后 ms + 余量。
+# 固件自己按时长停，补发只是兜底，不能把固件的脉冲截短
+PULSE_MARGIN_S = 0.05
 
 
 class Link(Protocol):
@@ -79,6 +82,7 @@ class MotionController:
         self.keepalive, self.firmware_config = keepalive, tuple(firmware_config)
         self._last_motion_send = 0.0
         self._last_config = -1e9
+        self.config_ok: bool | None = None  # 看门狗/急停/静音最近一次是否送达
         self._pulse_ms = 0
         self._lock = threading.RLock()
         self._want = Motion.STOP
@@ -157,10 +161,10 @@ class MotionController:
         """由后台线程每 ~30 ms 调用；测试里可手动调用。"""
         with self._lock:
             now = self.clock()
-            if self.firmware_config and now - self._last_config >= self.CONFIG_EVERY_S:
+            due = now - self._last_config >= self.CONFIG_EVERY_S
+            if self.firmware_config and due and not self._pulse:  # 脉冲期间不插队，免得脉冲晚发
                 self._last_config = now
-                for text in self.firmware_config:
-                    self._send(text)
+                self.config_ok = all([self._send(text) for text in self.firmware_config])
             if self._want != Motion.STOP and now >= self._deadline:
                 self._want, self._pulse = Motion.STOP, False  # 心跳超时或脉冲结束
             if self._want != self._sent:
@@ -170,6 +174,8 @@ class MotionController:
                     ms = self._pulse_ms if self._pulse else 0  # 脉冲交给固件计时
                     self._send(encode_motion(self._want, ms=ms))
                     self._sent, self._last_motion_send = self._want, now
+                    if self._pulse:  # 从实际发出时刻重新计时（发送可能排队、走 WiFi 要 100+ ms）
+                        self._deadline = self.clock() + self._pulse_ms / 1000 + PULSE_MARGIN_S
             elif self._want != Motion.STOP and not self._pulse:
                 if now - self._last_motion_send >= self.keepalive:  # 持续运动：喂固件看门狗
                     self._send(encode_motion(self._want))
@@ -218,10 +224,11 @@ class MotionController:
                 self.sleep(0.04)
         self._sent = Motion.STOP
 
-    def _send(self, text: str) -> None:
+    def _send(self, text: str) -> bool:
         ok = self.link.send(text)
         self.last_cmd, self.last_cmd_at = text, self.clock()
         self._note(f"{text} {'ok' if ok else 'FAILED'}")
+        return ok
 
     def _note(self, msg: str) -> None:
         self.log.append((time.time(), msg))

@@ -215,9 +215,36 @@
     $$('.seg button').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
   }
   $$('.seg button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  // 开车前检查：车轮方向要人眼看（架空后点按钮，各转 0.2 s）
+  $$('#preflight [data-pulse]').forEach((b) => (b.onclick = () => { post('/api/pulse', { motion: b.dataset.pulse, ms: 200 }); buzz(15); }));
+  $('#btnCal').onclick = async () => {
+    const r = await post('/api/calibrate', {});
+    if (r && r.ok === false) banner(r.error || 'Calibration is already running.', 'bad', 4000);
+    else banner('Calibrating: the camera turns, then the car turns a little left and right.', 'info', 4000);
+  };
+  function paintPreflight(s) {
+    const L = s.link, S = s.stream, D = s.detector, C = s.calibration, cfg = s.patrol_config;
+    const rows = [
+      ['Network', s.mock ? 'ok' : s.net_warning ? 'bad' : 'ok', s.mock ? 'simulator' : s.net_warning || 'direct, no proxy tunnel'],
+      ['Camera', S.connected ? 'ok' : 'bad', S.connected ? `${S.fps.toFixed(1)} fps` : (S.error || 'no video')],
+      ['Commands', L.ok ? 'ok' : L.ok === false ? 'bad' : 'wait', L.ok ? `${L.latency_ms} ms` : (L.error || 'not sent yet')],
+      ['Firmware', s.config_ok ? 'ok' : s.config_ok === false ? 'bad' : 'wait', s.config_ok ? 'watchdog, e-stop, mute set' : s.config_ok === false ? 'config not delivered' : 'waiting'],
+      ['Detector', D.state === 'ready' ? 'ok' : D.state === 'failed' ? 'bad' : 'wait', D.state === 'ready' ? D.name : (D.error || D.state)],
+      ['Calibration', C.state === 'done' ? 'ok' : C.state === 'running' ? 'wait' : C.state === 'never' ? 'wait' : 'bad',
+        C.state === 'running' ? `measuring ${C.step}…` : C.state === 'never' ? 'runs on first Start' : C.state === 'done' ? 'measured this session' : (C.error || C.state)],
+    ];
+    $('#preList').innerHTML = rows.map(([k, st, v]) => `<li class="${st}"><b>${k}</b><i title="${String(v).replace(/"/g, '&quot;')}">${v}</i></li>`).join('');
+    const ready = rows.slice(0, 5).every((r) => r[1] === 'ok');
+    $('#tagPre').textContent = ready ? 'ready' : 'check';
+    $('#tagPre').className = 'tag' + (ready ? ' live' : ' sim');
+    $('#calInfo').textContent = `FOV ${cfg.hfov_deg}° · servo ${cfg.pan_sign > 0 ? '+' : '−'} · turn ${Math.round(cfg.rotate_deg_per_s)}°/s ${cfg.rotate_sign > 0 ? '+' : '−'}`;
+    $('#btnCal').disabled = C.state === 'running';
+  }
+
   $('#btnPatrol').onclick = async () => {
     const r = await post('/api/patrol', { action: patrolActive ? 'stop' : 'start' });
-    if (r && r.ok === false) banner(r.error === 'detector not ready' ? 'Detector is still loading.' : 'Release the emergency stop first.', 'bad');
+    if (r && r.ok === false) banner(r.error === 'detector not ready' ? 'Detector is still loading.' : r.error === 'emergency stop is active' ? 'Release the emergency stop first.' : r.error, 'bad', 5000);
+    else if (r && r.calibrating) banner('Calibrating first (camera, then small turns). Patrol starts by itself.', 'info', 5000);
     buzz(20);
   };
 
@@ -231,8 +258,9 @@
     el.setAttribute('fill', 'rgba(255,255,255,.08)');
     ring.appendChild(el);
   }
-  function paintPatrol(P, det) {
-    patrolActive = ACTIVE.includes(P.phase);
+  function paintPatrol(P, det, C) {
+    const calibrating = C && C.state === 'running' && C.then_patrol;
+    patrolActive = ACTIVE.includes(P.phase) || calibrating;
     const order = ['SCAN', 'CONFIRM', 'ALIGN', 'APPROACH', 'ARRIVED'];
     const cur = P.phase === 'TURN' ? 'SCAN' : ['LOCKED', 'PROBE'].includes(P.phase) ? 'ALIGN' : P.phase, ci = order.indexOf(cur);
     $$('#phases span').forEach((el) => {
@@ -241,7 +269,7 @@
       el.classList.toggle('done', ci > i && ci >= 0);
     });
     const idle = P.phase === 'IDLE';
-    $('#autoMsg').textContent = idle ? 'Ready. The car scans with the camera, then turns 120° and scans again.' : P.message;
+    $('#autoMsg').textContent = calibrating ? `Calibrating ${C.step} before the patrol…` : idle ? 'Ready. The car scans with the camera, then turns 120° and scans again.' : P.message;
     $('#aElapsed').textContent = idle ? '–' : P.elapsed + ' s';
     $('#aSector').textContent = idle ? '–' : `${P.sector + 1} · view ${Math.min(P.viewpoint + 1, P.viewpoints)}/${P.viewpoints}`;
     const covered = P.coverage.filter((x) => x < 0.2).length / P.coverage.length;
@@ -322,6 +350,7 @@
     $('#kFps').textContent = S.connected ? S.fps.toFixed(1) + ' fps' : 'lost';
     $('#kAge').textContent = S.frame_age != null ? S.frame_age + ' s' : '–';
 
+    if (s.net_warning && !estopped) banner(s.net_warning, 'bad', 4000);
     // 急停状态以服务端为准（多个页面同时打开时保持一致）
     if (s.control.estopped !== estopped) { estopped = s.control.estopped; paintEstop(); if (estopped) banner('Emergency stop is active.', 'bad', 0); else $('#banner').className = ''; }
     if (!drag && !servoTimer && Math.abs(s.control.servo_angle - angle) > 0 && !servoDirty) { angle = s.control.servo_angle; paintServo(); }
@@ -353,7 +382,8 @@
 
     // 链路异常提示（只在真机且有指令发送失败时）
     if (!s.mock && L.ok === false && !estopped) banner('Cannot reach the car. Check the hotspot and that the proxy TUN mode is off.', 'bad', 2500);
-    paintPatrol(s.patrol, s.detector);
+    paintPatrol(s.patrol, s.detector, s.calibration);
+    paintPreflight(s);
     if (s.signal) paintLights(s.signal);
     drawOverlay(s.detector.detections, s.patrol.phase);
     $('#logBox').textContent = s.log.length ? s.log.map((x) => `${fmtT(x.t)}  ${x.msg}`).reverse().join('\n') : 'No commands yet.';

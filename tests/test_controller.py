@@ -139,3 +139,67 @@ def test_firmware_config_is_sent_periodically():
     clock.advance(5)
     ctl.step()
     assert link.sent.count("$W600#") == 2
+
+
+def test_route_warning_flags_proxy_tun(monkeypatch):
+    """发往小车的流量走 utun（代理 TUN）时要报警；走 en0 时不报。"""
+    import subprocess
+
+    from search_car.server import route_warning
+
+    class R:
+        def __init__(self, iface):
+            self.stdout = f"   route to: 192.168.4.1\n  interface: {iface}\n"
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: R("utun4"))
+    assert "utun4" in route_warning("192.168.4.1")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: R("en0"))
+    assert route_warning("192.168.4.1") == ""
+
+
+def test_auto_calibration_on_simulator_measures_true_values():
+    """模拟器里跑一遍真实的标定流程：视场角、转速接近模拟世界的真值，且不写真车配置。"""
+    from pathlib import Path
+
+    from search_car.server import App
+
+    cfg_file = Path(__file__).resolve().parents[1] / "config" / "patrol.json"
+    before = cfg_file.read_text() if cfg_file.exists() else None
+    app = App("192.168.4.1", mock=True, detector="none")
+    app.start()
+    try:
+        app._run_calibration()
+    finally:
+        app.close()
+    r = app.calib["result"]
+    assert app.calib["state"] == "done", app.calib
+    assert abs(r["hfov_deg"] - 62) < 6
+    assert abs(r["rotate_deg_per_s"] - 70 * 1.12) < 10
+    assert r["pan_sign"] == 1 and r["rotate_sign"] == 1
+    assert app.patrol_cfg.hfov_deg == r["hfov_deg"]  # 立即生效
+    after = cfg_file.read_text() if cfg_file.exists() else None
+    assert before == after, "模拟器的标定结果不能写进 config/patrol.json"
+
+
+def test_backup_stop_never_cuts_a_late_pulse_short():
+    """脉冲发送慢了 150 ms（WiFi 延迟/排队）。
+
+    电脑补发的停车要从实际发出时刻算，不能截短固件的脉冲。
+    """
+    clock = Clock()
+
+    class SlowLink(FakeLink):
+        def send(self, text):
+            clock.advance(0.15)  # 每条指令走 WiFi 要 150 ms
+            return super().send(text)
+
+    link = SlowLink()
+    ctl = MotionController(link, ttl=0.4, clock=clock, sleep=lambda _: None)
+    ctl.pulse(Motion.ROTATE_RIGHT, 250)
+    ctl.step()  # 发出脉冲：时钟到 +0.15
+    clock.advance(0.2)  # 离调用 pulse() 已 0.35 s，但离发出只 0.2 s
+    ctl.step()
+    assert link.sent == ["$6,250,0,0#"], "固件的 250 ms 还没走完，不能补发停车"
+    clock.advance(0.11)
+    ctl.step()
+    assert link.sent[-1] == "$7,0,0,0#"

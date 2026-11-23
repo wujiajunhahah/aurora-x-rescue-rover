@@ -18,6 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .calibrate import CalibrationError, Calibrator
 from .camera import FLIPS, FrameHub, MjpegReader, Recorder, save_snapshot
 from .link import MotionController, WsLink
 from .mock import MockCamera, MockLink, MockWorld
@@ -46,6 +47,35 @@ MOTIONS = {
     "rotate_left": Motion.ROTATE_LEFT,
     "rotate_right": Motion.ROTATE_RIGHT,
 }
+
+
+def route_warning(ip: str) -> str:
+    """发往小车的流量如果走了 utun（代理软件的 TUN），指令会延迟、超时，停车可能晚到几秒。"""
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["route", "-n", "get", ip], capture_output=True, text=True, timeout=2
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    iface = next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if "interface:" in ln), "")
+    if iface.startswith("utun"):
+        return (
+            f"Traffic to the car goes through {iface} (proxy TUN). Quit FlClash/VPN before driving."
+        )
+    return ""
+
+
+def save_patrol_calibration(result: dict, path: Path = ROOT / "config" / "patrol.json") -> None:
+    """把标定结果合并进 config/patrol.json（下次启动直接用）。"""
+    try:
+        cfg = json.loads(path.read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        cfg = {}
+    cfg.update(result)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf8")
 
 
 def load_camera_flip(path: Path = ROOT / "config" / "camera.json") -> str:
@@ -113,6 +143,7 @@ class App:
         flip: str = "none",
     ):
         self.mock, self.camera_ip, self.drive = mock, camera_ip, drive
+        self.net_warning = "" if mock else route_warning(camera_ip)
         self.hub = FrameHub()
         self.world: MockWorld | None = None
         if mock:
@@ -143,6 +174,9 @@ class App:
             self.worker = DetectionWorker(self.hub, make, self.patrol.on_frame)
         self._halt = threading.Event()
         self.started = time.time()
+        # 自动标定：第一次开始巡检时先测舵机和转向，结果立即生效并写入 config/patrol.json
+        self.calib = {"state": "never", "step": "", "error": "", "result": {}, "then_patrol": False}
+        self._calib_cancel = threading.Event()
 
     def start(self) -> None:
         self.reader.start()
@@ -179,8 +213,71 @@ class App:
         self.ctl.firmware_config = self._firmware_config()
         self.ctl.command(encode_sound(not muted))
 
+    @property
+    def calibrating(self) -> bool:
+        return self.calib["state"] == "running"
+
+    def calibrate(self, then_patrol: bool = False) -> bool:
+        """后台标定：舵机（视场角、方向）→ 车身（转速、转向）。
+
+        失败的项保留原值，巡检照样能跑（会自检）。
+        """
+        if self.calibrating:
+            return False
+        self._calib_cancel.clear()
+        self.calib = {
+            "state": "running",
+            "step": "camera servo",
+            "error": "",
+            "result": {},
+            "then_patrol": then_patrol,
+        }
+        threading.Thread(target=self._run_calibration, name="calibrate", daemon=True).start()
+        return True
+
+    def cancel_calibration(self) -> None:
+        self._calib_cancel.set()
+
+    def _run_calibration(self) -> None:
+        cal = Calibrator(
+            self.hub,
+            self.ctl,
+            log=self.ctl._note,
+            aborted=lambda: self._calib_cancel.is_set() or self.ctl.estopped,
+        )
+        result, errors = {}, []
+        steps = [("camera servo", lambda: cal.servo())]
+        if self.drive:
+            steps.append(
+                ("turning", lambda: cal.rotate(result.get("hfov_deg", self.patrol_cfg.hfov_deg)))
+            )
+        for name, run in steps:
+            self.calib["step"] = name
+            try:
+                result.update(run())
+            except (CalibrationError, OSError) as exc:
+                errors.append(str(exc))
+                if self._calib_cancel.is_set() or self.ctl.estopped:
+                    break
+        self.ctl.release()
+        for k, v in result.items():
+            setattr(self.patrol_cfg, k, v)
+        if result and not self.mock:  # 模拟器测出的是模拟世界的值，不能写进真车配置
+            save_patrol_calibration(result)
+        cancelled = self._calib_cancel.is_set() or self.ctl.estopped
+        self.calib.update(
+            state="cancelled" if cancelled else "failed" if errors and not result else "done",
+            step="",
+            error="; ".join(errors),
+            result=result,
+        )
+        self.ctl._note(f"calibration {self.calib['state']}: {result} {self.calib['error']}")
+        if self.calib["then_patrol"] and not cancelled:
+            self.patrol.start(time.monotonic())
+
     def manual_override(self) -> None:
         """人工接管：巡检中 → 中止巡检；到达后 → 解除固件对前进的锁定。"""
+        self.cancel_calibration()
         if self.patrol.active:
             self.patrol.stop("Manual override")
         elif self.patrol.armed:
@@ -193,6 +290,9 @@ class App:
             "target": self.target,
             "drive": self.drive,
             "camera_ip": self.camera_ip,
+            "net_warning": self.net_warning,
+            "calibration": self.calib,
+            "config_ok": self.ctl.config_ok,
             "uptime": round(time.time() - self.started),
             "stream": {
                 "connected": bool(self.reader.connected) and (self.hub.age() or 99) < 3,
@@ -217,7 +317,7 @@ class App:
             "signal": {"last": self.actuator.last_signal, "muted": self.muted},
             "patrol_config": {
                 k: getattr(self.patrol_cfg, k)
-                for k in ("hfov_deg", "pan_sign", "rotate_deg_per_s", "detect_prob")
+                for k in ("hfov_deg", "pan_sign", "rotate_deg_per_s", "rotate_sign", "detect_prob")
             },
             "detector": self.worker.snapshot() if self.worker else {"state": "off"},
             "log": [{"t": t, "msg": m} for t, m in self.ctl.log[-12:]],
@@ -282,13 +382,28 @@ class Handler(SimpleHTTPRequestHandler):
             if body.get("action") == "start":
                 if ctl.estopped:
                     return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+                self.app.net_warning = "" if self.app.mock else route_warning(self.app.camera_ip)
+                if self.app.net_warning:
+                    return self._json({"ok": False, "error": self.app.net_warning}, 409)
                 if self.app.worker is None or self.app.worker.state != "ready":
                     return self._json({"ok": False, "error": "detector not ready"}, 409)
                 ctl.release()
+                # 这次运行还没标定过：先自动标定，标定完自动开始巡检（calibrate=false 跳过）
+                if body.get("calibrate", True) and self.app.calib["state"] == "never":
+                    return self._json(
+                        {"ok": self.app.calibrate(then_patrol=True), "calibrating": True}
+                    )
                 self.app.patrol.start(time.monotonic())
                 return self._json({"ok": True})
+            self.app.cancel_calibration()
             self.app.patrol.stop("Stopped by user", by_user=True)
             return self._json({"ok": True})
+        if path == "/api/calibrate":
+            if ctl.estopped:
+                return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+            if self.app.patrol.active:
+                return self._json({"ok": False, "error": "stop the patrol first"}, 409)
+            return self._json({"ok": self.app.calibrate(then_patrol=False)})
         if path == "/api/signal":
             pattern = str(body.get("pattern", "off")).lower()
             if pattern.upper() not in Light.__members__:
@@ -421,6 +536,8 @@ def main() -> None:
     print(f"控制台已启动（{'模拟器' if args.mock else '真实小车 ' + args.camera_ip}）")
     if args.no_drive:
         print("  只扫不走：车轮指令全部禁用，只转摄像头舵机")
+    if app.net_warning:
+        print(f"\n  !!! {app.net_warning}\n")
     if args.flip != "none":
         print(f"  画面翻转：{args.flip}")
     print(f"  电脑浏览器：http://localhost:{args.port}")
