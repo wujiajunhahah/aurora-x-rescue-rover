@@ -24,9 +24,59 @@ class Motion(IntEnum):
     STOP = 7
 
 
-def encode_motion(motion: Motion) -> str:
-    """运动指令，格式 ``$<编号>,0,0,0#``。固件速度固定，由固件的 iCarSpeed 决定。"""
-    return f"${int(Motion(motion))},0,0,0#"
+def encode_motion(motion: Motion, ms: int = 0, speed: int = 0) -> str:
+    """运动指令 ``$<编号>,<毫秒>,<速度>,0#``。
+
+    - ms=0：持续运动直到下一条指令（官方固件和手机 APP 的行为）。
+    - ms>0：由本项目固件 v2 计时，到点自己停车；官方固件会忽略这个字段（电脑端仍会补发停车）。
+    - speed=0：用固件默认速度（75/255）；官方固件忽略。
+    """
+    if not 0 <= ms <= 1000:
+        raise ValueError(f"pulse ms out of range: {ms}")
+    if not 0 <= speed <= 255:
+        raise ValueError(f"speed out of range: {speed}")
+    return f"${int(Motion(motion))},{int(ms)},{int(speed)},0#"
+
+
+def encode_watchdog(ms: int) -> str:
+    """固件 v2：超过 ms 毫秒没收到任何指令就停车（0 关闭）。官方固件忽略。"""
+    if not 0 <= ms <= 5000:
+        raise ValueError(f"watchdog ms out of range: {ms}")
+    return f"$W{int(ms)}#"
+
+
+def encode_estop_distance(cm: int) -> str:
+    """固件 v2：前进时超声波读数小于 cm 厘米就急停（0 关闭）。官方固件忽略。"""
+    if not 0 <= cm <= 200:
+        raise ValueError(f"emergency distance out of range: {cm}")
+    return f"$U{int(cm)}#"
+
+
+class Light(IntEnum):
+    """固件 v2 的板载声光灯语（RGB + Logo 灯 + 蜂鸣器），见 docs/SIGNALS.md。"""
+
+    OFF = 0
+    SEARCH = 1  # 蓝色慢呼吸：正在巡检
+    FOUND = 2  # 黄灯快闪 + 两声短鸣：发现目标
+    APPROACH = 3  # 青色常亮、Logo 闪：正在靠近
+    ARRIVED = 4  # 红蓝交替 + 两音警笛 3.2 s，然后绿灯：已到达
+    STOPPED = 5  # 琥珀色慢闪 + 一声低音：保护停车（不是到达）
+
+
+def encode_light(pattern: Light) -> str:
+    return f"$L{int(Light(pattern))}#"
+
+
+def encode_sound(on: bool) -> str:
+    """$S1# 开声音，$S0# 静音（灯照常）。"""
+    return f"$S{1 if on else 0}#"
+
+
+def encode_arrival(cm: int) -> str:
+    """靠近阶段开启到达闸门：前进时超声波小于 cm 就停车并播放「到达」；0 关闭并解锁前进。"""
+    if not 0 <= cm <= 200:
+        raise ValueError(f"arrival distance out of range: {cm}")
+    return f"$A{int(cm)}#"
 
 
 def encode_servo(angle: int) -> str:
