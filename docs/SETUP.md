@@ -32,7 +32,12 @@ arduino-cli core install arduino:avr
 ## 3. 连接小车做电脑端测试
 1. 电脑连 WiFi `Yahboom_ESP32_WIFI`（无密码，无外网）；关闭家里网络的「自动加入」。
 2. 关闭代理软件的 TUN 模式；`ifconfig en0 | grep inet` 应看到 `192.168.4.x`。
-3. 车轮架空，运行探测脚本（会让小车短促动一下，手放电源开关上）：
+3. 只看视频时，启动摄像头预览：
+   ```bash
+   .venv/bin/python tools/preview_camera.py
+   ```
+   预览默认同时校正上下和左右方向（将画面旋转 180°）。摄像头原始方向已正确时，加 `--no-flip`。预览窗口中按 Q 或 Esc 退出。
+4. 车轮架空，运行探测脚本（会让小车短促动一下，手放电源开关上）：
    ```bash
    .venv/bin/python tools/probe_car.py --move      # 不加 --move 只测视频和停车指令
    ```
