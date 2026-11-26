@@ -295,7 +295,7 @@ iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radiu
 
 <script>
 /* ================= 数据：追加记录只改这里 ================= */
-const UPDATED = "2026-11-26 17:50";
+const UPDATED = "2026-11-26 18:00";
 const KPIS = [
   ["3 / 3", "真车找到乌龙茶瓶并停车（11-26 17:00 前后，离线）"],
   ["8~29 s", "从开始巡检到到达"],
@@ -392,6 +392,13 @@ const EVENTS = [
              "增强可改变画面大小（缩放 + 补边），框坐标自动换回原图，cv 分支的 mannequin_114_input 可以直接接",
              "看了振轩的 cv 分支：原图 YOLO 195 帧全部检不到人偶；局部归一化预设在 114 号片段 40/40，其他片段 0~9/40，实车未验证"],
     refs: "src/search_car/{detection,targets,vision}.py · config/targets.json · docs/VISION_INTERFACE.md §5 · tests/test_vision.py" },
+  { date: "2026-11-26 18:00", kind: "milestone", title: "合并振轩的 cv 分支：增强接进巡检",
+    points: ["cv 分支（图像增强、实时双画面、离线逐帧评测工具）合并进 feat/patrol-console；cv 的 D-008~D-010 改编号为 D-022~D-024",
+             "新目标 mannequin-cv：灰度局部归一化 + 缩放 0.65 + 补灰边，再跑 YOLO26n（imgsz 320）",
+             "经巡检的检测管线复现：140114 号片段原图 0/40 → 增强后 40/40，框坐标换回原图与人工参考框一致",
+             "还没验证：其他片段（离线 0~9/40）、车在动时、空场误检、真车巡检"],
+    refs: "docs/VISION_EXPERIMENTS.md · src/search_car/enhance.py · config/targets.json mannequin-cv",
+    media: [{ img: "media/rec_20261126_140114.jpg", video: "rec_20261126_140114.mp4", cap: "140114：增强后 40/40 检到人偶" }] },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
@@ -426,7 +433,7 @@ const NEXT = [
   "真车验证侧面 70°~90° 的目标（上次失败的场景），每个角度至少 3 次",
   "成功实验补录像：控制台点 Record，或手机从侧面拍全过程（放 captures/recordings/，在本页登记）",
   "目标换成木质人偶：检测类别、靠近距离（arrive_cm 建议 ≥ 40 cm）",
-  "视觉模块（郭振轩）：CLAHE + 锐化增强，装膜前后检出率、误检、速度对照（docs/VISION_INTERFACE.md）",
+  "视觉模块（郭振轩）：mannequin-cv 预设在更多片段、车动时、空场上验证；真车用 --target mannequin-cv 跑巡检",
   "数据（陈文婕）：装膜画面拍摄与标注；演示（江玥）：场地、演示视频、现场失败时的完整实录",
 ];
 </script>
