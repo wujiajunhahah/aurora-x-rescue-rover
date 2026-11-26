@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搜索小车 · 误差记录与迭代过程</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f4f3ef;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #7a7974;
+  --grid: #e4e3de;
+  --axis: #b9b8b2;
+  --series-1: #2a78d6; /* 理想 / 数据 */
+  --series-2: #eb6834; /* 实际（开环） */
+  --series-3: #1baf7a; /* 闭环跟随 */
+  --critical: #c62f2f;
+  --good: #0f7a3a;
+  --target: #6250d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #121211; --surface-1: #1a1a19;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #94938b;
+    --grid: #2c2c2a; --axis: #4a4a46;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --critical: #e66767; --good: #3cbf6b; --target: #9085e9;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+}
+main { max-width: 1080px; margin: 0 auto; padding: 40px 20px 80px; }
+h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: .5px; }
+h2 { font-size: 20px; margin: 48px 0 6px; }
+h3 { font-size: 15px; margin: 0 0 4px; }
+p.lead { color: var(--text-secondary); margin: 0 0 20px; max-width: 760px; }
+.muted { color: var(--text-muted); font-size: 13px; }
+.card { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 12px; padding: 18px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+.verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+.verdict .card b { display: block; font-size: 13px; color: var(--text-muted); font-weight: 600; margin-bottom: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 10px 0 12px; }
+.controls label { font-size: 13px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; }
+.controls output { font-variant-numeric: tabular-nums; min-width: 44px; color: var(--text-primary); font-weight: 600; }
+button {
+  font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary);
+}
+button:hover { border-color: var(--text-secondary); }
+svg { display: block; width: 100%; height: auto; }
+.status { font-size: 14px; font-weight: 600; min-height: 22px; margin-top: 8px; }
+.ok { color: var(--good); } .bad { color: var(--critical); }
+.steplog { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; margin: 8px 0 0; padding-left: 18px; min-height: 40px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 6px 0; }
+.legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-muted); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.tl { position: relative; padding-left: 22px; }
+.tl::before { content: ""; position: absolute; left: 6px; top: 4px; bottom: 4px; width: 2px; background: var(--grid); }
+.tl .item { position: relative; margin-bottom: 16px; }
+.tl .item::before { content: ""; position: absolute; left: -21px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface-1); border: 2px solid var(--series-1); }
+.tl .item.now::before { background: var(--series-3); border-color: var(--series-3); }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 4px 14px rgba(0,0,0,.12); opacity: 0; transition: opacity .1s; z-index: 10; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
+code { font: 12.5px ui-monospace, Menlo, monospace; background: var(--page); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <h1>搜索小车 · 误差记录与迭代过程</h1>
+  <p class="lead">
+    小车没有编码器和 IMU，车身转了多少度、往哪走，全靠「指令时长 × 估计速度」。
+    这一页记下第一版思路在真车上暴露的每一处误差（全部是实测数据，来源见页底），以及我们怎么一步步改到现在的方案。
+  </p>
+
+  <div class="verdict">
+    <div class="card"><b>第一版的假设</b>舵机在侧边看到目标 → 车身<strong>一次转准</strong>到目标方向 → 确认方向后<strong>直接往前走</strong>。</div>
+    <div class="card"><b>现在的方案（D-020）</b>看到目标后<strong>摄像头回正</strong>（画面中心 = 车头），车身<strong>每步最多转 15°、转完看一眼</strong>；靠近时<strong>每走一步都重新检测并修正</strong>。和厂商颜色/人脸跟随例程同一思路。</div>
+  </div>
+
+  <!-- ===================== 动画 1 ===================== -->
+  <h2>① 一次转准：理想 vs 实际</h2>
+  <p class="muted">目标在车头右侧 80°（真车上瓶子常在 +69°~+91° 被发现）。车身按估计转速转 80°；实际转速一偏，目标就可能落到画面外（扇形 = 摄像头视野 62°）。</p>
+  <div class="card">
+    <div class="controls">
+      <label>实际转速比估计 <input id="errA" type="range" min="-40" max="40" step="5" value="30"><output id="errAo">+30%</output></label>
+      <button id="playA">▶ 播放</button>
+    </div>
+    <div class="grid2">
+      <div><h3>理想：转速估得准</h3><svg id="svgA1" viewBox="0 0 300 300" role="img" aria-label="理想情况：车身转 80 度后目标在画面中央"></svg><div class="status" id="stA1"></div></div>
+      <div><h3>实际：转速有误差</h3><svg id="svgA2" viewBox="0 0 300 300" role="img" aria-label="实际情况：转速有误差时目标偏离画面中央"></svg><div class="status" id="stA2"></div></div>
+    </div>
+  </div>
+
+  <!-- ===================== 动画 2 ===================== -->
+  <h2>② 现在：每步 ≤15°，转完看一眼</h2>
+  <p class="muted">同一个目标、同样的转速误差。每步只转误差的 80%、最多 15°（约一个 80 ms 脉冲），远小于半个视野，所以转速估错也甩不丢目标；看不到时朝预计方向接着转，1.5 s 还没看到就让舵机在预计方位附近重扫。</p>
+  <div class="card">
+    <div class="controls">
+      <label>实际转速比估计 <input id="errB" type="range" min="-40" max="40" step="5" value="30"><output id="errBo">+30%</output></label>
+      <button id="playB">▶ 播放</button>
+    </div>
+    <div class="grid2">
+      <div><svg id="svgB" viewBox="0 0 300 300" role="img" aria-label="闭环跟随：车身分步转向目标"></svg></div>
+      <div><div class="status" id="stB"></div><ol class="steplog" id="logB"></ol></div>
+    </div>
+  </div>
+
+  <!-- ===================== 动画 3 ===================== -->
+  <h2>③ 靠近：麦轮前进也会偏航</h2>
+  <p class="muted">标定时让车前进两次测「车头方向」，结果一次 +20.2°、一次 −26.5°，互相矛盾：麦克纳姆轮前进时本身就会偏航。确认一次方向就直冲，越走越偏；每走一步都重新检测、偏差超过 8° 先原地修正，才能走到目标面前。</p>
+  <div class="card">
+    <div class="controls">
+      <label>每步偏航 <input id="drift" type="range" min="0" max="10" step="1" value="5"><output id="drifto">5°</output></label>
+      <button id="playC">▶ 播放</button>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--axis)"></i>理想直线</span>
+      <span><i style="background:var(--series-2)"></i>开环：确认方向后直冲</span>
+      <span><i style="background:var(--series-3)"></i>闭环：每步检测并修正</span>
+    </div>
+    <svg id="svgC" viewBox="0 0 600 340" role="img" aria-label="靠近目标的三条轨迹对比"></svg>
+    <div class="status" id="stC"></div>
+  </div>
+
+  <!-- ===================== 图表 ===================== -->
+  <h2>④ 视觉罗盘为什么关掉</h2>
+  <p class="muted">设想：每转一次身，把新扫到的画面和之前拼好的全景比对，测出实际转了多少度。真车 4 次运行共比对 66 次，只有 2 次被采信；匹配分数中位数 0.675，远低于采信门槛 0.93（模拟器里真匹配的 p10 是 0.96）。原因是视差和镜头畸变：车一转，近处物体在画面里的相对位置就变了。</p>
+  <div class="card">
+    <h3>罗盘匹配分数分布（真车，66 次比对）</h3>
+    <svg id="hist" viewBox="0 0 640 260" role="img" aria-label="罗盘匹配分数直方图，多数低于采信门槛"></svg>
+    <details><summary>表格视图</summary><table id="histTable"><thead><tr><th>分数区间</th><th>次数</th></tr></thead><tbody></tbody></table></details>
+  </div>
+
+  <!-- ===================== 误差清单 ===================== -->
+  <h2>⑤ 误差清单</h2>
+  <p class="muted">每一条：我们原来的假设、真车测到的实际情况、造成的后果、现在的处理。</p>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>#</th><th>环节</th><th>原来的假设</th><th>真车实测</th><th>后果</th><th>处理</th><th>状态</th></tr></thead>
+      <tbody id="errs"></tbody>
+    </table>
+  </div>
+
+  <!-- ===================== 时间线 ===================== -->
+  <h2>⑥ 迭代过程</h2>
+  <div class="card tl" id="timeline"></div>
+
+  <h2>数据来源</h2>
+  <p class="muted">
+    真车运行记录 <code>captures/runs/</code>：20261126_135649、142455、143921、160451、161538（另有两次为模拟器，未计入）；
+    一键会话 <code>captures/sessions/session_20261126_161537/</code>（标定日志、转动曲线、报告）。
+    厂商例程 <code>vendor/roboduino-v2/8.软件资源/小车代码/5.AI vision course/6. Color Follows</code>。
+    步长对比为仿真结果（<code>tests/test_patrol.py</code> 的模拟器，70°~90° 目标、每组 80 次），不是真车结果。
+    决策记录见 <code>docs/DECISIONS.md</code> D-018、D-020。
+  </p>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+(() => {
+const NS = "http://www.w3.org/2000/svg";
+const HFOV = 62, HALF = HFOV / 2, TARGET = 80;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+const tween = (from, to, ms, fn) => new Promise(res => {
+  if (reduce) { fn(to); return res(); }
+  const t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    fn(from + (to - from) * e);
+    k < 1 ? requestAnimationFrame(tick) : res();
+  };
+  requestAnimationFrame(tick);
+});
+const pt = (cx, cy, r, deg) => { const a = deg * Math.PI / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+const wrap = d => ((d + 540) % 360) - 180;
+const pct = v => (v > 0 ? "+" : "") + v + "%";
+
+/* ---------- 俯视场景：车、视野扇形、目标 ---------- */
+function scene(svg) {
+  const cx = 150, cy = 165, R = 115;
+  el("circle", { cx, cy, r: R, fill: "none", stroke: "var(--grid)", "stroke-dasharray": "3 5" }, svg);
+  const wedge = el("path", { fill: "var(--series-1)", "fill-opacity": .13, stroke: "var(--series-1)", "stroke-opacity": .5 }, svg);
+  const [tx, ty] = pt(cx, cy, R, TARGET);
+  el("circle", { cx: tx, cy: ty, r: 9, fill: "var(--target)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  el("text", { x: tx, y: ty - 14, "text-anchor": "middle", "font-size": 12, fill: "var(--text-secondary)" }, svg).textContent = "目标 80°";
+  const car = el("g", {}, svg);
+  el("rect", { x: cx - 13, y: cy - 18, width: 26, height: 36, rx: 6, fill: "var(--surface-1)", stroke: "var(--text-primary)", "stroke-width": 1.5 }, car);
+  el("path", { d: `M${cx},${cy - 30} l-6,9 h12 z`, fill: "var(--text-primary)" }, car);
+  const heading = el("line", { x1: cx, y1: cy, stroke: "var(--text-primary)", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+  const readout = el("text", { x: 10, y: 22, "font-size": 12.5, fill: "var(--text-secondary)" }, svg);
+  return {
+    set(h, flash = false) {
+      const [x1, y1] = pt(cx, cy, R + 18, h - HALF), [x2, y2] = pt(cx, cy, R + 18, h + HALF);
+      wedge.setAttribute("d", `M${cx},${cy} L${x1},${y1} A${R + 18},${R + 18} 0 0 1 ${x2},${y2} Z`);
+      wedge.setAttribute("fill-opacity", flash ? .3 : .13);
+      car.setAttribute("transform", `rotate(${h} ${cx} ${cy})`);
+      const [hx, hy] = pt(cx, cy, R, h);
+      heading.setAttribute("x2", hx); heading.setAttribute("y2", hy);
+      const e = wrap(TARGET - h);
+      readout.textContent = `车头 ${h.toFixed(0)}°   目标偏 ${e > 0 ? "+" : ""}${e.toFixed(0)}°`;
+    }
+  };
+}
+const bind = (id, fmt) => { const i = document.getElementById(id), o = document.getElementById(id + "o"); const u = () => o.textContent = fmt(+i.value); i.oninput = u; u(); return i; };
+
+/* ---------- 动画 1 ---------- */
+const sA1 = scene(document.getElementById("svgA1")), sA2 = scene(document.getElementById("svgA2"));
+const errA = bind("errA", pct);
+const judge = (h, st) => {
+  const e = wrap(TARGET - h), node = document.getElementById(st);
+  if (Math.abs(e) <= 6) { node.className = "status ok"; node.textContent = `✓ 目标在画面中央（偏 ${e.toFixed(0)}°）`; }
+  else if (Math.abs(e) <= HALF) { node.className = "status bad"; node.textContent = `✗ 偏了 ${e.toFixed(0)}°：还要再修正，靠近时会越走越偏`; }
+  else { node.className = "status bad"; node.textContent = `✗ 偏了 ${e.toFixed(0)}°：目标已经在画面外，跟丢`; }
+};
+let busyA = false;
+async function playA() {
+  if (busyA) return; busyA = true;
+  const actual = TARGET * (1 + errA.value / 100);
+  ["stA1", "stA2"].forEach(i => document.getElementById(i).textContent = "");
+  sA1.set(0); sA2.set(0); await sleep(300);
+  await Promise.all([tween(0, TARGET, 1200, h => sA1.set(h)), tween(0, actual, 1200, h => sA2.set(h))]);
+  judge(TARGET, "stA1"); judge(actual, "stA2"); busyA = false;
+}
+document.getElementById("playA").onclick = playA;
+sA1.set(0); sA2.set(0);
+
+/* ---------- 动画 2：和 patrol.py 的 _align_step / _on_align_frame 同一套规则 ---------- */
+const sB = scene(document.getElementById("svgB"));
+const errB = bind("errB", pct);
+let busyB = false;
+async function playB() {
+  if (busyB) return; busyB = true;
+  const k = 1 + errB.value / 100, log = document.getElementById("logB"), st = document.getElementById("stB");
+  log.innerHTML = ""; st.className = "status"; st.textContent = "舵机在侧边看到目标，摄像头回正";
+  let h = 0, expect = TARGET, measured = true;
+  sB.set(h); await sleep(500);
+  for (let n = 1; n <= 12; n++) {
+    const eTrue = wrap(TARGET - h), seen = Math.abs(eTrue) <= HALF;
+    if (n > 1) {
+      if (seen) { expect = eTrue; measured = true; }
+      else if (Math.abs(expect) <= 0.4 * HFOV) {
+        const li = document.createElement("li");
+        li.textContent = `没看到，1.5 s 后舵机在预计方位附近重扫，找到目标在 ${eTrue.toFixed(0)}°`;
+        log.appendChild(li); await sleep(900);
+        expect = eTrue; measured = true;
+      } else measured = false;
+      if (measured && Math.abs(expect) <= 6) {
+        st.className = "status ok"; st.textContent = `✓ 对准：目标偏 ${expect.toFixed(0)}°，共 ${n - 1} 步`;
+        busyB = false; return;
+      }
+    }
+    const step = Math.max(-15, Math.min(15, 0.8 * expect)), turned = step * k;
+    const li = document.createElement("li");
+    li.textContent = `${measured ? `看到目标在 ${expect.toFixed(0)}°` : `看不到，预计在 ${expect.toFixed(0)}°`} → 计划转 ${step.toFixed(0)}°，实际转 ${turned.toFixed(0)}°`;
+    log.appendChild(li);
+    expect -= step;
+    await tween(h, h + turned, 450, v => sB.set(v));
+    h += turned;
+    st.textContent = "看一眼…"; sB.set(h, true); await sleep(550); sB.set(h); st.textContent = "";
+  }
+  st.className = "status bad"; st.textContent = "步数用完"; busyB = false;
+}
+document.getElementById("playB").onclick = playB;
+sB.set(0);
+
+/* ---------- 动画 3：靠近 ---------- */
+const svgC = document.getElementById("svgC");
+const drift = bind("drift", v => v + "°");
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function simulate(closed, d) {
+  const r = rng(7), T = [300, 40], pts = [[300, 310]];
+  let [x, y] = pts[0], h = 0;
+  for (let i = 0; i < 16; i++) {
+    const dist = Math.hypot(T[0] - x, T[1] - y);
+    if (dist < 34) break;
+    if (closed) {
+      const bearing = Math.atan2(T[0] - x, y - T[1]) * 180 / Math.PI, e = wrap(bearing - h);
+      if (Math.abs(e) > 8) h += 0.8 * e * (0.9 + 0.2 * r());
+    }
+    h += d * (0.6 + 0.8 * r());              // 前进途中的偏航
+    x += 30 * Math.sin(h * Math.PI / 180); y -= 30 * Math.cos(h * Math.PI / 180);
+    pts.push([x, y]);
+    if (!closed && y < 40) break;
+  }
+  return pts;
+}
+function drawC(progress = 1) {
+  svgC.innerHTML = "";
+  for (let gy = 40; gy <= 310; gy += 45) el("line", { x1: 40, x2: 560, y1: gy, y2: gy, stroke: "var(--grid)" }, svgC);
+  el("line", { x1: 300, y1: 310, x2: 300, y2: 40, stroke: "var(--axis)", "stroke-width": 2, "stroke-dasharray": "6 6" }, svgC);
+  el("circle", { cx: 300, cy: 40, r: 10, fill: "var(--target)", stroke: "var(--surface-1)", "stroke-width": 2 }, svgC);
+  el("text", { x: 316, y: 44, "font-size": 12, fill: "var(--text-secondary)" }, svgC).textContent = "目标";
+  el("text", { x: 316, y: 314, "font-size": 12, fill: "var(--text-secondary)" }, svgC).textContent = "出发";
+  const d = +drift.value, res = {};
+  [["open", "var(--series-2)", false], ["closed", "var(--series-3)", true]].forEach(([key, color, closed]) => {
+    const p = simulate(closed, d), n = Math.max(1, Math.round(progress * (p.length - 1)));
+    const shown = p.slice(0, n + 1);
+    el("polyline", { points: shown.map(q => q.join(",")).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svgC);
+    shown.forEach((q, i) => i && el("circle", { cx: q[0], cy: q[1], r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 }, svgC));
+    const last = p[p.length - 1];
+    res[key] = Math.hypot(last[0] - 300, last[1] - 40);
+  });
+  return res;
+}
+let busyC = false;
+async function playC() {
+  if (busyC) return; busyC = true;
+  const st = document.getElementById("stC"); st.textContent = "";
+  let res;
+  await tween(0, 1, 2200, k => { res = drawC(k); });
+  const cm = px => Math.round(px / 270 * 150);   // 出发点到目标按 1.5 m 换算
+  st.className = "status";
+  st.innerHTML = `终点离目标：<span class="bad">开环 ${cm(res.open)} cm</span>　<span class="ok">闭环 ${cm(res.closed)} cm</span>（全程按 1.5 m 换算）`;
+  busyC = false;
+}
+document.getElementById("playC").onclick = playC;
+drift.addEventListener("input", () => { drawC(1); document.getElementById("stC").textContent = ""; });
+drawC(1);
+
+/* ---------- 罗盘分数直方图（真车 66 次比对） ---------- */
+const SCORES = [0.311,0.333,0.371,0.372,0.384,0.389,0.397,0.404,0.411,0.429,0.470,0.471,0.473,0.487,0.508,0.530,0.535,0.560,0.571,0.580,0.594,0.601,0.611,0.614,0.619,0.623,0.628,0.633,0.646,0.648,0.658,0.671,0.675,0.678,0.678,0.682,0.684,0.688,0.695,0.701,0.701,0.708,0.721,0.727,0.747,0.748,0.752,0.765,0.783,0.801,0.815,0.824,0.826,0.832,0.837,0.841,0.856,0.870,0.886,0.899,0.904,0.906,0.910,0.959,0.980,0.995];
+const hist = document.getElementById("hist"), tip = document.getElementById("tip");
+const L = 46, Rr = 620, T0 = 20, B = 220, lo = 0.30, hi = 1.0, w = 0.05;
+const bins = []; for (let a = lo; a < hi - 1e-9; a += w) bins.push({ a, b: a + w, n: 0 });
+SCORES.forEach(s => { const i = Math.min(bins.length - 1, Math.floor((s - lo) / w + 1e-9)); bins[i].n++; });
+const maxN = 12, X = v => L + (v - lo) / (hi - lo) * (Rr - L), Y = n => B - n / maxN * (B - T0);
+for (let n = 0; n <= maxN; n += 4) {
+  el("line", { x1: L, x2: Rr, y1: Y(n), y2: Y(n), stroke: "var(--grid)" }, hist);
+  el("text", { x: L - 8, y: Y(n) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--text-muted)" }, hist).textContent = n;
+}
+el("text", { x: 12, y: T0 - 6, "font-size": 11, fill: "var(--text-muted)" }, hist).textContent = "次数";
+bins.forEach(bn => {
+  const x0 = X(bn.a) + 1, x1 = X(bn.b) - 1, y = Y(bn.n), r = Math.min(4, (B - y) / 2);
+  if (bn.n) el("path", { d: `M${x0},${B} V${y + r} Q${x0},${y} ${x0 + r},${y} H${x1 - r} Q${x1},${y} ${x1},${y + r} V${B} Z`, fill: "var(--series-1)" }, hist);
+  const hit = el("rect", { x: X(bn.a), y: T0, width: X(bn.b) - X(bn.a), height: B - T0, fill: "transparent" }, hist);
+  hit.addEventListener("mousemove", ev => { tip.style.opacity = 1; tip.style.left = ev.clientX + 12 + "px"; tip.style.top = ev.clientY - 30 + "px"; tip.textContent = `分数 ${bn.a.toFixed(2)}–${bn.b.toFixed(2)}：${bn.n} 次`; });
+  hit.addEventListener("mouseleave", () => tip.style.opacity = 0);
+});
+el("line", { x1: L, x2: Rr, y1: B, y2: B, stroke: "var(--axis)" }, hist);
+for (let v = 0.3; v <= 1.0001; v += 0.1) el("text", { x: X(v), y: B + 16, "text-anchor": "middle", "font-size": 11, fill: "var(--text-muted)" }, hist).textContent = v.toFixed(1);
+el("text", { x: (L + Rr) / 2, y: B + 34, "text-anchor": "middle", "font-size": 11.5, fill: "var(--text-secondary)" }, hist).textContent = "匹配分数（相关系数）";
+const tx = X(0.93);
+el("line", { x1: tx, x2: tx, y1: T0, y2: B, stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-dasharray": "4 3" }, hist);
+el("text", { x: tx - 6, y: T0 + 12, "text-anchor": "end", "font-size": 12, fill: "var(--text-primary)" }, hist).textContent = "采信门槛 0.93 →";
+const med = X(0.675);
+el("line", { x1: med, x2: med, y1: T0 + 26, y2: B, stroke: "var(--text-muted)", "stroke-dasharray": "2 3" }, hist);
+el("text", { x: med + 6, y: T0 + 36, "font-size": 12, fill: "var(--text-secondary)" }, hist).textContent = "中位数 0.675";
+document.querySelector("#histTable tbody").innerHTML = bins.map(bn => `<tr><td>${bn.a.toFixed(2)}–${bn.b.toFixed(2)}</td><td class="num">${bn.n}</td></tr>`).join("");
+
+/* ---------- 误差清单 ---------- */
+const FIXED = '<span class="tag ok">已处理</span>', NEW = '<span class="tag" style="color:var(--series-3)">新方案，待真车验证</span>', OFF = '<span class="tag" style="color:var(--text-muted)">已关闭</span>';
+const ERRS = [
+  ["转动", "原地转速 70°/s", "约 200°/s：60 ms ≈ 11°，80 ms ≈ 15°~18°（标定 4 次，置信度约 0.5），基本线性", "自检指令 12° 实际 35°；名义 120° 的转身实际约 360°，又被误报成「车没转」", "标定测转速；默认改 200°/s；转动模型只吸收和预测相差 2 倍以内的实测", FIXED],
+  ["对准", "舵机侧边看到目标后，车身一次转准", "瓶子在 +69°~+91° 被发现；舵机交接对准反复偏 15°~24°", "一次运行里 7 次「对准时丢失」，始终没对准", "摄像头回正 + 每步 ≤15° 闭环（动画 ①②）", NEW],
+  ["靠近", "确认方向后直线前进", "前进测车头方向两次：+20.2°（舵机 65°）、−26.5°（舵机 85°）", "麦轮前进本身会偏航，直冲会越走越偏", "每步重新检测，偏差 >8° 先原地修正（动画 ③）", NEW],
+  ["朝向估计", "视觉罗盘能测出每次实际转角", "66 次比对仅 2 次采信，分数中位数 0.675（门槛 0.93）", "朝向只能靠推算；罗盘还偶尔把车身转角估错", "默认关闭（compass=False），覆盖图按推算朝向记（图表 ④）", OFF],
+  ["标定", "前进时的扩展焦点 = 车头方向，可自动测舵机中心", "两次结果相差 46.7°，互相矛盾", "舵机中心被写成 58°，与录像判断的约 65° 不符", "默认不做（heading=False），舵机中心在控制台手动 Set center", OFF],
+  ["舵机中心", "舵机 90° = 正对车头", "录像判断约 65°，偏约 25°", "对准偏、手动开车看着像斜着走", "手动 Set center，扫描视点随中心重排", FIXED],
+  ["画面", "画面方向正常", "画面上下颠倒", "左右判断反了", "config/camera.json 设 flip = rot180", FIXED],
+  ["画面时序", "约 6.6 帧/秒、均匀到达", "中位 10~12 帧/秒，成串到达时 6~75 帧/秒", "按帧数判丢失（6 帧）实际只等了约 0.6 s，目标刚被检测漏掉就判丢", "丢失改为按时间：1.5 s 没看到才算", FIXED],
+  ["指令延迟", "指令立即执行", "WebSocket 指令延迟中位 42~80 ms，最大约 390 ms", "补发的停车会截短晚到的脉冲；网络发送占着状态锁时界面卡 3.01 s", "脉冲截止按实际发送时刻 + 50 ms 余量；发送和状态分两把锁", FIXED],
+  ["测量工具", "画面平移（相位相关）能测出每次转角", "转动曲线 28 个点大多置信度 ≤ 0.18，拟合出转速 −33°/s（无意义）", "曲线数据不能用", "改为可选（--profile），转速以标定为准", OFF],
+  ["检测", "目标在画面任何位置检测率一样", "瓶子在画面边缘置信度 0.27~0.7", "边缘时有时无，对准中更容易跟丢", "跟踪门槛降到 0.25；只认预计方位附近的检测", FIXED],
+  ["网络", "电脑直连小车热点", "代理软件 TUN 模式截获发往 192.168.4.1 的连接", "指令超时、延迟飙升", "启动前检查路由，走 utun 就拒绝开始巡检", FIXED],
+];
+document.getElementById("errs").innerHTML = ERRS.map((r, i) => `<tr><td class="num">${i + 1}</td>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+
+/* ---------- 时间线 ---------- */
+const TL = [
+  ["第一版：扫描 + 舵机找 + 车身大步转", "舵机在 5 个视点看，车身每次转 120°；对准按 0.7 × 偏角转车身。仿真成功率 99%，但仿真假设的转速是 70°/s。"],
+  ["上真车：车比假设快约 3 倍（D-018）", "自检、标定、转身全部过量。加了自适应标定、「转速 + 滑行」转动模型、舵机交接对准（舵机一步步回正、车身跟着转）。"],
+  ["加视觉罗盘和前进测中心", "想用画面比对测实际转角、用扩展焦点测车头方向，替代没有的编码器和 IMU。模拟器里有效，真车上都不可靠（误差清单 4、5）。"],
+  ["一键真车会话（session_20261126_161537）", "离线跑完标定 + 无目标巡检 + 找瓶子，暴露问题：罗盘几乎不匹配、前进测中心矛盾、对准中 7 次丢失。"],
+  ["现在：闭环跟随（D-020）", "参照厂商颜色/人脸跟随例程：摄像头回正，车身每步 ≤15°、转完看一眼；靠近每步检测修正；丢失按时间判断；罗盘与前进测中心默认关闭。仿真 70°~90° 目标 79~80/80 对准，下一步真车验证。"],
+];
+document.getElementById("timeline").innerHTML = TL.map((t, i) => `<div class="item${i === TL.length - 1 ? " now" : ""}"><h3>${t[0]}</h3><div class="muted">${t[1]}</div></div>`).join("");
+})();
+</script>
+</body>
+</html>
