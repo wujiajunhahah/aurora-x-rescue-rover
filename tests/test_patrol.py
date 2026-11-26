@@ -617,3 +617,77 @@ def test_sweep_really_covers_full_circle_and_heading_stays_true(rate_err):
         assert sum(seen) >= 68, f"rate x{1 + rate_err}: only {sum(seen) * 5} deg really seen"
         late = sorted(errs[-len(errs) // 3 :])  # 朝向可能先偏、被罗盘重新对齐后要收敛到真值
         assert late[len(late) // 2] <= 8, f"final heading error {late[len(late) // 2]:.0f} deg"
+
+
+class _Recorder:
+    """只记录动作的执行器（不模拟世界），用来逐帧喂检测结果。"""
+
+    def __init__(self):
+        self.moves = []
+
+    def set_servo(self, angle):
+        pass
+
+    def rotate(self, direction, ms):
+        self.moves.append(("rotate", ms))
+        return True
+
+    def forward(self, ms):
+        self.moves.append(("forward", ms))
+        return True
+
+    def stop(self):
+        pass
+
+    def signal(self, pattern):
+        pass
+
+    def arm_arrival(self, cm):
+        pass
+
+
+def _mannequin_cfg():
+    from search_car.targets import get_target
+
+    return PatrolConfig(drive=True, **get_target("mannequin").patrol)
+
+
+def _feed(patrol, t, det):
+    patrol.on_frame(t, [det] if det else [])
+    patrol.step(t + 0.01)
+
+
+def test_close_centered_target_aligns_from_one_frame():
+    """真车 20261126_190113：人偶就在正前方（框高 1.01），检测时有时无，凑不齐连续 2 帧被判丢失。"""
+    act = _Recorder()
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    patrol._dir_known = True
+    patrol._begin_align(0.0, 0.0)
+    t = patrol.s.ready_at + 0.05
+    _feed(patrol, t, Detection(0.5, 0.5, 0.4, 1.0, 0.3, "mannequin"))
+    assert patrol.s.phase == "APPROACH"
+
+
+def test_tall_target_creeps_forward_when_lost_up_close():
+    """真车 20261126_190113：贴近人偶时框高 0.90、框宽只有 0.32。
+
+    按框宽判断没进「很近」，检测一断就判丢失、全场重扫；按框高判断应盲走靠近，由超声波停车。
+    """
+    act = _Recorder()
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    patrol._aligned(0.0, "test")
+    t = 1.0
+    for _ in range(40):  # 等前进脉冲做完、画面变新鲜
+        patrol.step(t)
+        t += 0.05
+    t = max(t, patrol.s.ready_at + 0.05)
+    _feed(patrol, t, Detection(0.45, 0.5, 0.32, 0.90, 0.47, "mannequin"))
+    for _ in range(40):
+        t += 0.05
+        patrol.step(t)
+    t = max(t, patrol.s.ready_at + 0.05)
+    _feed(patrol, t, None)  # 太近，检测不到
+    assert patrol.s.phase == "APPROACH", patrol.events[-3:]
+    assert "creeping" in patrol.s.message

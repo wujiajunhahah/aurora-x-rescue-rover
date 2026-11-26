@@ -871,7 +871,9 @@ class Patrol:
         self._learn_turn_rate(e)
         if abs(e) <= self._deadband():
             self.s.align_ok += 1
-            ok, need = self.s.align_ok, self.cfg.align_confirm_frames
+            # 已经很近：检测时有时无，凑不齐连续几帧；框这么大又在中央，不会是误检，一帧就够
+            close = self._size(det) >= self.cfg.close_size
+            ok, need = self.s.align_ok, 1 if close else self.cfg.align_confirm_frames
             self.s.message = f"Facing the target ({e:+.0f} deg), holding {ok}/{need}"
             if ok >= need:
                 self._aligned(now, f"Facing the target ({e:+.0f} deg)")

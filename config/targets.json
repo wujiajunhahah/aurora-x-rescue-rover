@@ -12,7 +12,7 @@
     "patrol": {}
   },
   "mannequin": {
-    "note": "木质人偶（最终演示目标）。先试 COCO person 类；检不出就用 tools/train_target.py 训练 models/mannequin.pt，把 weights 换掉、删掉 classes",
+    "note": "木质人偶（最终演示目标），不装膜用这个。细长：按框高判断远近（2026-11-26 真车：按框宽时贴近人偶框宽只有 0.32，没进「很近」就跟丢）；固件超声波 40 cm 停车。检不出就训练 models/mannequin.pt",
     "detector": {
       "kind": "yolo",
       "weights": "yolo26n.pt",
@@ -22,6 +22,14 @@
       "label": "mannequin"
     },
     "patrol": {
+      "size_metric": "h",
+      "far_size": 0.6,
+      "close_size": 0.85,
+      "approach_ms": [
+        600,
+        400,
+        250
+      ],
       "arrive_cm": 40
     }
   },
