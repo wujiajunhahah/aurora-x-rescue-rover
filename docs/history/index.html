@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>低能见度视觉搜索小车 · 项目全过程</title>
+<style>
+
+.viz-root {
+  color-scheme: light;
+  --page: #f4f3ef;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #7a7974;
+  --grid: #e4e3de;
+  --axis: #b9b8b2;
+  --series-1: #2a78d6; /* 理想 / 数据 */
+  --series-2: #eb6834; /* 实际（开环） */
+  --series-3: #1baf7a; /* 闭环跟随 */
+  --critical: #c62f2f;
+  --good: #0f7a3a;
+  --target: #6250d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #121211; --surface-1: #1a1a19;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #94938b;
+    --grid: #2c2c2a; --axis: #4a4a46;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --critical: #e66767; --good: #3cbf6b; --target: #9085e9;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+}
+main { max-width: 1080px; margin: 0 auto; padding: 40px 20px 80px; }
+h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: .5px; }
+h2 { font-size: 20px; margin: 48px 0 6px; }
+h3 { font-size: 15px; margin: 0 0 4px; }
+p.lead { color: var(--text-secondary); margin: 0 0 20px; max-width: 760px; }
+.muted { color: var(--text-muted); font-size: 13px; }
+.card { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 12px; padding: 18px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+.verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+.verdict .card b { display: block; font-size: 13px; color: var(--text-muted); font-weight: 600; margin-bottom: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 10px 0 12px; }
+.controls label { font-size: 13px; color: var(--text-secondary); display: flex; gap: 8px; align-items: center; }
+.controls output { font-variant-numeric: tabular-nums; min-width: 44px; color: var(--text-primary); font-weight: 600; }
+button {
+  font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary);
+}
+button:hover { border-color: var(--text-secondary); }
+svg { display: block; width: 100%; height: auto; }
+.status { font-size: 14px; font-weight: 600; min-height: 22px; margin-top: 8px; }
+.ok { color: var(--good); } .bad { color: var(--critical); }
+.steplog { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; margin: 8px 0 0; padding-left: 18px; min-height: 40px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 6px 0; }
+.legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-muted); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.tl { position: relative; padding-left: 22px; }
+.tl::before { content: ""; position: absolute; left: 6px; top: 4px; bottom: 4px; width: 2px; background: var(--grid); }
+.tl .item { position: relative; margin-bottom: 16px; }
+.tl .item::before { content: ""; position: absolute; left: -21px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--surface-1); border: 2px solid var(--series-1); }
+.tl .item.now::before { background: var(--series-3); border-color: var(--series-3); }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 4px 14px rgba(0,0,0,.12); opacity: 0; transition: opacity .1s; z-index: 10; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 10px; }
+code { font: 12.5px ui-monospace, Menlo, monospace; background: var(--page); padding: 1px 5px; border-radius: 4px; }
+
+nav.toc { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid var(--grid); }
+nav.toc div { max-width: 1080px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+nav.toc a { color: var(--text-secondary); text-decoration: none; }
+nav.toc a:hover { color: var(--text-primary); }
+.hero { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-top: 18px; }
+@media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.kpi { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 12px; padding: 14px; }
+.kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .l { font-size: 12.5px; color: var(--text-muted); }
+.ev { display: grid; grid-template-columns: 118px 1fr; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--grid); }
+.ev:last-child { border-bottom: 0; }
+.ev .date { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ev .kind { display: inline-block; margin-top: 4px; }
+.ev h3 { font-size: 16px; margin-bottom: 6px; }
+.ev ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 14px; }
+.ev .refs { margin-top: 8px; font-size: 12.5px; color: var(--text-muted); }
+.ev .media { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.ev.milestone h3 { color: var(--good); }
+@media (max-width: 760px) { .ev { grid-template-columns: 1fr; } }
+figure { margin: 0; width: 240px; }
+figure img, figure video { width: 100%; border-radius: 8px; border: 1px solid var(--grid); display: block; background: #000; }
+figcaption { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.gallery figure { width: auto; }
+.arch { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.arch .box { flex: 1 1 150px; background: var(--surface-1); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.arch .box b { display: block; font-size: 14px; margin-bottom: 2px; }
+.arch .arrow { align-self: center; color: var(--text-muted); }
+.ver td:first-child { white-space: nowrap; font-weight: 600; }
+iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radius: 10px; background: #000; }
+</style>
+</head>
+<body class="viz-root">
+<nav class="toc"><div>
+  <a href="#start">① 起点</a><a href="#arch">② 系统</a><a href="#timeline">③ 时间线</a><a href="#versions">④ 算法演进</a>
+  <a href="#errors">⑤ 误差与教训</a><a href="#runs">⑥ 真车实验</a><a href="#media">⑦ 图片与视频</a><a href="#next">⑧ 下一步</a><a href="#howto">⑨ 怎么更新本页</a>
+</div></nav>
+<main>
+  <h1>低能见度视觉搜索小车 · 项目全过程</h1>
+  <p class="lead">
+    从建仓到真车第一次自己找到乌龙茶瓶，每一次改动、每一个误差、每一轮迭代都记在这里。
+    给组员做展示材料用：要讲「我们是怎么一步步做出来的」，看这一页就够。所有数字都是实测（标明了来源），仿真结果会写明是仿真。
+  </p>
+  <div class="hero">
+    <div class="card">
+      <h3>项目一句话</h3>
+      <div class="muted" style="font-size:14px">
+        Yahboom Roboduino V2 麦轮小车，摄像头前装一张固定模糊膜。电脑收车载视频，OpenCV 增强、YOLO26n 检测，
+        控制小车 <b>搜索 → 确认 → 对准 → 靠近 → 在目标前停车</b>。屏幕左边原始模糊画面，右边增强画面与检测框。
+        最终演示目标是木质人偶；当前真车实验目标是乌龙茶瓶。
+      </div>
+      <h3 style="margin-top:12px">团队</h3>
+      <div class="muted" style="font-size:14px">
+        吴嘉俊：硬件与运动控制 · 郭振轩：视觉与程序 · 陈文婕：数据标注与 PPT 内容 · 江玥：演示与视频
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </div>
+
+  <!-- ① -->
+  <h2 id="start">① 起点：我们一开始想做什么</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>最初的计划（2026-11-02 之前，技术文档 v1.0 与汇报提纲）</h3>
+      <ul class="steplog" style="min-height:0">
+        <li>平台写的是 SunFounder Zeus Car；拿到实物才发现是 Yahboom Roboduino V2（D-001）。</li>
+        <li>检测主线：技术文档是「颜色 + ArUco，YOLO 为扩展」，分工与汇报提纲是「YOLO26n 为主线」（D-002，后统一为 YOLO26n）。</li>
+        <li>视频目标 ≥ 10 帧/秒，实测只有约 6.6 帧/秒，瓶颈在摄像头出流。</li>
+        <li>原始资料：<code>docs/planning/</code>（技术文档、汇报提纲、分工），第一次汇报 <code>docs/reports/2026-11-02-progress-report.md</code>。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>硬件事实（从厂商资料和实测得到）</h3>
+      <ul class="steplog" style="min-height:0">
+        <li>视频：<code>http://192.168.4.1:81/stream</code>，MJPEG 320×240。</li>
+        <li>控制：<code>ws://192.168.4.1:2080/ws</code>，ESP32 把 <code>$…#</code> 指令原样转给 Uno。</li>
+        <li>没有编码器、没有 IMU：车转了多少度、往哪走，全靠「时长 × 估计速度」，这是后面所有误差的根源。</li>
+        <li>舵机云台 35°~145°，前向超声波接 D11/D12。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="gallery" style="margin-top:14px">
+    <figure><img src="../assets/first_frame_320x240.jpg" alt="电脑收到的第一帧车载画面"><figcaption>2026-11-02 电脑读到的第一帧车载画面（320×240）</figcaption></figure>
+    <figure><img src="../assets/mecanum_wheel_layout.png" alt="麦克纳姆轮布局"><figcaption>麦克纳姆轮布局：原地旋转靠左右轮反转</figcaption></figure>
+  </div>
+
+  <!-- ② -->
+  <h2 id="arch">② 现在的系统</h2>
+  <div class="card">
+    <div class="arch">
+      <div class="box"><b>车载摄像头</b>ESP32-S3，装模糊膜；MJPEG 约 8~12 帧/秒，成串到达</div><div class="arrow">→</div>
+      <div class="box"><b>电脑控制台</b><code>server.py</code>：取流、YOLO26n 检测（约 46 ms/帧）、巡检状态机 <code>patrol.py</code>、网页界面、运行记录</div><div class="arrow">→</div>
+      <div class="box"><b>WebSocket 指令</b>延迟中位 42~80 ms；每条指令都是带时长的脉冲</div><div class="arrow">→</div>
+      <div class="box"><b>Uno 固件 v2</b>脉冲计时、超时停车、超声波急停、到达闸门、默认静音</div><div class="arrow">→</div>
+      <div class="box"><b>麦轮底盘 + 舵机</b>原地转约 200°/s（速度 75/255）</div>
+    </div>
+    <p class="muted" style="margin:10px 0 0">巡检流程：扫描（舵机 5 个视点 + 车身大步转）→ 确认（多帧）→ 转向自检 → 对准（摄像头回正，每步 ≤15°）→ 靠近（每步检测修正）→ 到达。详见 <code>docs/PATROL.md</code>。</p>
+  </div>
+
+  <!-- ③ -->
+  <h2 id="timeline">③ 时间线</h2>
+  <p class="muted">新的在下。每条写明证据：提交号、决策编号（<code>docs/DECISIONS.md</code>）、运行记录目录。</p>
+  <div class="card" id="events"></div>
+
+  <!-- ④ -->
+  <h2 id="versions">④ 搜索与对准算法演进</h2>
+  <div class="card" style="overflow-x:auto">
+    <table class="ver">
+      <thead><tr><th>版本</th><th>做法</th><th>依据 / 假设</th><th>真车结果</th></tr></thead>
+      <tbody id="vers"></tbody>
+    </table>
+  </div>
+
+  <!-- ⑤ -->
+  <h2 id="errors">⑤ 误差与教训</h2>
+  <p class="muted">第一版的假设：舵机在侧边看到目标 → 车身<b>一次转准</b> → 确认方向后<b>直接往前走</b>。下面三段动画说明为什么在真车上不行，以及现在怎么做。</p>
+
+  <h3 style="margin-top:18px">⑤-1 一次转准：理想 vs 实际</h3>
+  <p class="muted">目标在车头右侧 80°（真车上瓶子常在 +69°~+91° 被发现）。车身按估计转速转 80°；实际转速一偏，目标就可能落到画面外（扇形 = 摄像头视野 62°）。</p>
+  <div class="card">
+    <div class="controls">
+      <label>实际转速比估计 <input id="errA" type="range" min="-40" max="40" step="5" value="30"><output id="errAo">+30%</output></label>
+      <button id="playA">▶ 播放</button>
+    </div>
+    <div class="grid2">
+      <div><h3>理想：转速估得准</h3><svg id="svgA1" viewBox="0 0 300 300" role="img" aria-label="理想情况"></svg><div class="status" id="stA1"></div></div>
+      <div><h3>实际：转速有误差</h3><svg id="svgA2" viewBox="0 0 300 300" role="img" aria-label="实际情况"></svg><div class="status" id="stA2"></div></div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px">⑤-2 现在：每步 ≤15°，转完看一眼</h3>
+  <p class="muted">每步只转误差的 80%、最多 15°（约一个 80 ms 脉冲），远小于半个视野；看不到时朝预计方向接着转，1.5 s 还没看到就让舵机在预计方位附近重扫。与厂商颜色/人脸跟随例程同一思路（摄像头固定朝前，按画面偏移转车身）。</p>
+  <div class="card">
+    <div class="controls">
+      <label>实际转速比估计 <input id="errB" type="range" min="-40" max="40" step="5" value="30"><output id="errBo">+30%</output></label>
+      <button id="playB">▶ 播放</button>
+    </div>
+    <div class="grid2">
+      <div><svg id="svgB" viewBox="0 0 300 300" role="img" aria-label="闭环跟随"></svg></div>
+      <div><div class="status" id="stB"></div><ol class="steplog" id="logB"></ol></div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px">⑤-3 靠近：麦轮前进也会偏航</h3>
+  <p class="muted">标定时让车前进两次测「车头方向」，一次 +20.2°、一次 −26.5°，互相矛盾：麦轮前进本身会偏航。确认一次方向就直冲会越走越偏；每走一步都重新检测、偏差超过 8° 先原地修正。</p>
+  <div class="card">
+    <div class="controls">
+      <label>每步偏航 <input id="drift" type="range" min="0" max="10" step="1" value="5"><output id="drifto">5°</output></label>
+      <button id="playC">▶ 播放</button>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--axis)"></i>理想直线</span>
+      <span><i style="background:var(--series-2)"></i>开环：确认方向后直冲</span>
+      <span><i style="background:var(--series-3)"></i>闭环：每步检测并修正</span>
+    </div>
+    <svg id="svgC" viewBox="0 0 600 340" role="img" aria-label="靠近轨迹对比"></svg>
+    <div class="status" id="stC"></div>
+  </div>
+
+  <h3 style="margin-top:18px">⑤-4 视觉罗盘为什么关掉</h3>
+  <p class="muted">设想：每转一次身，把新画面和拼好的全景比对，测出实际转角。真车 4 次运行共比对 66 次，只有 2 次被采信；分数中位数 0.675，远低于采信门槛 0.93（模拟器里真匹配的 p10 是 0.96）。原因是视差和镜头畸变。</p>
+  <div class="card">
+    <h3>罗盘匹配分数分布（真车，66 次比对）</h3>
+    <svg id="hist" viewBox="0 0 640 260" role="img" aria-label="罗盘匹配分数直方图"></svg>
+    <details><summary>表格视图</summary><table id="histTable"><thead><tr><th>分数区间</th><th>次数</th></tr></thead><tbody></tbody></table></details>
+  </div>
+
+  <h3 style="margin-top:18px">⑤-5 误差清单</h3>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>#</th><th>环节</th><th>原来的假设</th><th>真车实测</th><th>后果</th><th>处理</th><th>状态</th></tr></thead>
+      <tbody id="errs"></tbody>
+    </table>
+  </div>
+  <div id="timeline-iter" style="display:none"></div>
+
+  <!-- ⑥ -->
+  <h2 id="runs">⑥ 真车实验记录</h2>
+  <p class="muted">只列真车（模拟器运行不计）。来源：<code>captures/runs/&lt;时间&gt;/</code>，报告用 <code>tools/run_report.py</code> 生成。</p>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>运行</th><th>算法版本</th><th>结果</th><th>经过</th></tr></thead>
+      <tbody id="runrows"></tbody>
+    </table>
+  </div>
+
+  <!-- ⑦ -->
+  <h2 id="media">⑦ 图片与视频</h2>
+  <p class="muted">视频按仓库规则不进 Git（<code>AGENTS.md</code>）：本地在 <code>captures/recordings/mp4/</code>，线上版（Vercel）随页面一起发布。封面图在 <code>docs/history/media/</code>。</p>
+  <div class="gallery" id="gallery"></div>
+
+  <h3 style="margin-top:18px">最终演示的模拟动画（3D，示意，不是真实检测输出）</h3>
+  <iframe src="https://search-car-demo.vercel.app/demo.html" loading="lazy" title="最终演示模拟动画"></iframe>
+  <p class="muted">打不开时：<a href="https://search-car-demo.vercel.app/demo.html">search-car-demo.vercel.app/demo.html</a>，本地 <code>./tools/serve_viewer.sh</code>。</p>
+
+  <!-- ⑧ -->
+  <h2 id="next">⑧ 下一步</h2>
+  <div class="card"><ul class="steplog" style="min-height:0" id="nextlist"></ul></div>
+
+  <!-- ⑨ -->
+  <h2 id="howto">⑨ 怎么更新本页（每次改动都要留痕）</h2>
+  <div class="card muted" style="font-size:14px">
+    <ol style="margin:0;padding-left:18px">
+      <li>项目有任何改动（代码、固件、参数、实验、文档、演示素材），在本文件底部 <code>EVENTS</code> 里追加一条：日期、类型、标题、要点、证据（提交号 / 决策编号 / 运行记录）、媒体。</li>
+      <li>同一件事有新结论可以<b>覆盖</b>原条目的要点，但保留「当时怎么想、后来发现什么」，不要删掉失败的尝试。</li>
+      <li>新的真车运行加到 <code>RUNS</code>；新的误差加到 <code>ERRS</code>；算法换代加到 <code>VERS</code>。</li>
+      <li>图片压缩后放 <code>docs/history/media/</code>（单张 ≤ 200 KB）；视频放 <code>captures/recordings/mp4/</code>，封面图抽一帧放 media。</li>
+      <li>和 <code>docs/PROJECT_STATUS.md</code>、<code>docs/DECISIONS.md</code> 一起放进同一个提交；重新发布 Vercel：<code>tools/publish_history.sh</code>。</li>
+    </ol>
+  </div>
+  <p class="muted" style="margin-top:24px">最后更新：<span id="updated"></span></p>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+/* ================= 数据：追加记录只改这里 ================= */
+const UPDATED = "2026-11-26 17:10";
+const KPIS = [
+  ["3 / 3", "真车找到乌龙茶瓶并停车（11-26 17:00 前后，离线）"],
+  ["8~29 s", "从开始巡检到到达"],
+  ["≤ 4°", "对准后车头偏差（日志）"],
+];
+const VIDEO = "../../captures/recordings/mp4/";   // 线上版发布时改成 videos/
+const EVENTS = [
+  { date: "2026-11-02", kind: "start", title: "建仓：确认平台、协议和分工",
+    points: ["实物是 Yahboom Roboduino V2，不是技术文档里的 Zeus Car（D-001）",
+             "从官方 APP 和固件源码核对出视频地址、WebSocket 控制和 7 条运动指令",
+             "电脑读到实时画面：320×240、约 6.6 帧/秒；YOLO26n 在 Mac GPU 上约 19.5 ms/帧（随机图像）",
+             "定下原则：停车保护放在 Uno 本地（D-003）、脉冲式运动（D-004）、厂商资料入库（D-006）",
+             "第一次进度汇报给老师"],
+    refs: "提交 8a767db、5a7483e · docs/reports/2026-11-02-progress-report.md",
+    media: [{ img: "../assets/first_frame_320x240.jpg", cap: "电脑收到的第一帧" }] },
+  { date: "2026-11-19", kind: "decision", title: "项目共识：自主搜索 + 双画面 + 到达提示",
+    points: ["最终成果：模糊膜下小车自己原地旋转搜索、识别、对准、低速靠近并停车；手动操控只做后备",
+             "到达后用灯光和声音提示观众（D-007、D-011）；「到达」只能由固件闸门判断（D-012）",
+             "巡检设计：舵机扫视 + 车身大步旋转 + 视觉回看（D-008）；第一版不加 IMU（D-010）",
+             "固件 v2 设计：脉冲由固件计时、超时停车、超声波急停（D-009）",
+             "本机复现环境；固件编译通过（程序 53%）"],
+    refs: "提交 437879b、18ff747、f490607、937191a、e58ed16（Gimson）· docs/项目共识.md",
+    media: [{ img: "media/rec_20261119_154833.jpg", video: "rec_20261119_154833.mp4", cap: "控制台第一次跑通（模拟器画面）" }] },
+  { date: "2026-11-23", kind: "decision", title: "人形目标搜索与绕障方案",
+    points: ["最终演示目标定为人形（木质人偶），补充绕障与声光报警方案"],
+    refs: "提交 6693f73（郭振轩）" },
+  { date: "2026-11-23", kind: "milestone", title: "固件 v2 上车，第一次真车巡检",
+    points: ["固件 v2 烧录（Flash 61%、RAM 60%），默认静音",
+             "手机/电脑控制台：摇杆、舵机、急停、录像；巡检状态机第一版",
+             "第一次真车巡检（目标：瓶子）：3 次确认到目标，但对准时丢失",
+             "发现：画面上下颠倒（之后服务端 rot180 转正）；必须关掉代理软件 TUN 才能连上小车",
+             "对策：转向方向改为靠画面自检，不靠假设（D-013）",
+             "做了 3D 演示动画（人偶目标），发布到 Vercel"],
+    refs: "提交 26c2158、bf44334、20dc9d6 · 录像 rec_20261123_165057",
+    media: [{ img: "media/rec_20261123_165057.jpg", video: "rec_20261123_165057.mp4", cap: "第一次真车巡检（画面还是倒的）" }] },
+  { date: "2026-11-23", kind: "fix", title: "开车前检查面板 + 自动标定",
+    points: ["控制台加「开车前检查」：网络路由、视频、指令延迟、检测器", "第一次 Start 自动标定舵机和转速（D-014）", "修复：补发停车把晚到的脉冲截短"],
+    refs: "提交 fe4518e" },
+  { date: "2026-11-24", kind: "fix", title: "转身途中发现目标立即刹车；演示持续搜索",
+    points: ["车身大步转动时也看画面，目标出现在没看过的方向就刹车确认（D-015）", "演示模式扫完一圈不结束，接着找"],
+    refs: "提交 ae031ac" },
+  { date: "2026-11-24", kind: "fix", title: "摄像头预览两轴校正", points: ["预览画面上下、左右同时校正"], refs: "提交 570c323（郭振轩）" },
+  { date: "2026-11-26 上午", kind: "problem", title: "装上模糊膜、人偶入镜；舵机中心和摇杆问题",
+    points: ["装膜后的低能见度画面里能看到木质人偶（最终演示目标）",
+             "录像判断摄像头正对车头时舵机约 65°，默认 90° 偏了约 25°：对准会偏、手动开车像斜着走",
+             "摇杆直推却偏着走 → 改浮动摇杆、只发前进；舵机中心可配置（D-017）"],
+    refs: "录像 rec_20261126_135706 ~ 140139",
+    media: [{ img: "media/rec_20261126_135706.jpg", video: "rec_20261126_135706.mp4", cap: "装膜后手动开车" },
+            { img: "media/rec_20261126_140101.jpg", video: "rec_20261126_140101.mp4", cap: "装膜画面里的人偶（远）" },
+            { img: "media/rec_20261126_140139.jpg", video: "rec_20261126_140139.mp4", cap: "装膜画面里的人偶（近）" }] },
+  { date: "2026-11-26", kind: "problem", title: "真车扫描异常排查 + 运行记录系统",
+    points: ["网络发送占着状态锁，界面卡 3.01 s → 发送和状态分两把锁（D-016）",
+             "OpenCV 5 的相位相关会改写输入 → 传副本",
+             "新增运行记录：每次启动写 captures/runs/<时间>/，tools/run_report.py 自动出报告并标异常"],
+    refs: "运行记录 20261126_135649" },
+  { date: "2026-11-26", kind: "problem", title: "车比假设快约 3 倍",
+    points: ["自检指令 12° 实际 35°；名义 120° 的转身实际约 360°，又被误报成「车没转」",
+             "标定改为自适应脉冲；转动模型改为「转速 + 滑行」在线拟合（D-018）",
+             "同时尝试视觉罗盘（画面拼全景测转角）和扩展焦点（前进测车头方向），模拟器里有效"],
+    refs: "运行记录 20261126_142455、143921" },
+  { date: "2026-11-26", kind: "decision", title: "大模型驱动层（另一条工作线）",
+    points: ["MCP 技能（look / scan / turn / search / stop / status）+ 模拟器评测框架（D-019，docs/AGENT.md）",
+             "真车联锁：大模型动车默认拒绝，需要显式授权"],
+    refs: "src/search_car/agent/" },
+  { date: "2026-11-26 16:15", kind: "problem", title: "一键真车会话：罗盘、扩展焦点、对准全部暴露问题",
+    points: ["视觉罗盘 66 次比对只采信 2 次（视差 + 畸变）",
+             "扩展焦点测车头方向两次 +20.2° / −26.5°，互相矛盾（麦轮前进偏航）",
+             "瓶子在 +69°~+91° 被发现，舵机交接对准反复偏 15°~24°，7 次对准时丢失"],
+    refs: "captures/sessions/session_20261126_161537 · 运行记录 20261126_161538" },
+  { date: "2026-11-26 16:47", kind: "decision", title: "放弃「一次转准」：闭环跟随（D-020）",
+    points: ["参照厂商颜色/人脸跟随源码：摄像头固定朝前，按画面偏移转车身",
+             "确认目标后舵机回正，车身每步 ≤15°、转完看一眼；靠近每步检测，偏差 >8° 先修正",
+             "丢失按时间判断（1.5 s）；罗盘和扩展焦点默认关闭；舵机中心手动 Set center（65°）",
+             "步长按仿真选：70°~90° 目标，15° 比 25° 对准中丢失少（4 vs 11 次 / 80 次）",
+             "误差记录页（含动画）"],
+    refs: "提交 4e7c8ca · docs/DECISIONS.md D-020" },
+  { date: "2026-11-26 17:00", kind: "milestone", title: "真车第一次自己找到乌龙茶瓶并停车：3 / 3",
+    points: ["离线运行（电脑只连小车热点），一键脚本启动后直接搜索，不重新标定",
+             "三次都到达：8.1 s、28.7 s、25.9 s；发现时目标在 −27°、−15°、−8°，对准后车头偏差 −4°、−4°、+4°",
+             "转向自检每次都通过；转速实测是标定值的 0.74~0.98 倍，闭环对准照样对上",
+             "还没验证：目标在侧面 70°~90° 的情况（上次失败的场景）、木质人偶目标、装模糊膜后的检测率"],
+    refs: "运行记录 20261126_165921、170010、170101 · captures/sessions/session_20261126_170101" },
+];
+const VERS = [
+  ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
+  ["v2 · 11-23", "对准只靠画面偏移；发现目标后先小转自检转向（D-013）", "转向可能接反，用画面纠正", "仍过冲：车实际快约 3 倍"],
+  ["v3 · 11-26 上午", "舵机交接对准 + 「转速 + 滑行」转动模型 + 视觉罗盘 + 扩展焦点标定（D-016~D-018）", "能测出车实际转了多少、往哪走", "模拟器有效；真车罗盘、扩展焦点不可靠，7 次对准丢失"],
+  ["v4 · 11-26 下午", "摄像头回正 + 每步 ≤15° 闭环 + 靠近每步检测 + 时间判丢（D-020）", "不要求一次转准，边走边看（与厂商跟随例程同思路）", "真车 3 / 3 到达"],
+];
+const RUNS = [
+  ["20261126_135649", "v3", "—", "第一次写运行记录；排查扫描异常"],
+  ["20261126_142455", "v3", "中止", "急停、用户停止；发现车比假设快约 3 倍"],
+  ["20261126_143921", "v3", "中止", "被误判「车没转」（实际转了约一整圈）"],
+  ["20261126_160451", "v3", "—", "标定与扫描调试"],
+  ["20261126_161538", "v3", "中止", "一键会话：罗盘几乎不匹配、扩展焦点矛盾、7 次对准丢失"],
+  ["20261126_165921", "v4", "✓ 到达 8.1 s", "目标 −27° → 对准 −4° → 靠近停车"],
+  ["20261126_170010", "v4", "✓ 到达 28.7 s", "扫描 19.8 s 后发现 −15° → 对准 −4° → 停车"],
+  ["20261126_170101", "v4", "✓ 到达 25.9 s", "目标 −8° → 对准 +4° → 靠近；视频卡顿最长 1.7 s"],
+];
+const GALLERY = [
+  { img: "../assets/first_frame_320x240.jpg", cap: "11-02 第一帧车载画面" },
+  { img: "media/rec_20261119_154833.jpg", video: "rec_20261119_154833.mp4", cap: "11-19 控制台（模拟器）" },
+  { img: "media/rec_20261123_165057.jpg", video: "rec_20261123_165057.mp4", cap: "11-23 第一次真车巡检，画面倒置（21 s）" },
+  { img: "media/rec_20261126_135706.jpg", video: "rec_20261126_135706.mp4", cap: "11-26 装膜后手动开车（35 s）" },
+  { img: "media/rec_20261126_135829.jpg", video: "rec_20261126_135829.mp4", cap: "11-26 装膜后手动开车（25 s）" },
+  { img: "media/rec_20261126_135949.jpg", video: "rec_20261126_135949.mp4", cap: "11-26 装膜后手动开车（39 s）" },
+  { img: "media/rec_20261126_140045.jpg", video: "rec_20261126_140045.mp4", cap: "11-26 装膜画面里的人偶 1" },
+  { img: "media/rec_20261126_140101.jpg", video: "rec_20261126_140101.mp4", cap: "11-26 装膜画面里的人偶 2" },
+  { img: "media/rec_20261126_140114.jpg", video: "rec_20261126_140114.mp4", cap: "11-26 装膜画面里的人偶 3" },
+  { img: "media/rec_20261126_140126.jpg", video: "rec_20261126_140126.mp4", cap: "11-26 装膜画面里的人偶 4" },
+  { img: "media/rec_20261126_140139.jpg", video: "rec_20261126_140139.mp4", cap: "11-26 装膜画面里的人偶 5（近）" },
+];
+const NEXT = [
+  "真车验证侧面 70°~90° 的目标（上次失败的场景），每个角度至少 3 次",
+  "成功实验补录像：控制台点 Record，或手机从侧面拍全过程（放 captures/recordings/，在本页登记）",
+  "目标换成木质人偶：检测类别、靠近距离（arrive_cm 建议 ≥ 40 cm）",
+  "视觉模块（郭振轩）：CLAHE + 锐化增强，装膜前后检出率、误检、速度对照（docs/VISION_INTERFACE.md）",
+  "数据（陈文婕）：装膜画面拍摄与标注；演示（江玥）：场地、演示视频、现场失败时的完整实录",
+];
+</script>
+<script>
+(() => {
+const KIND = { start: ["起点", "var(--series-1)"], decision: ["决策", "var(--target)"], problem: ["问题", "var(--series-2)"], fix: ["修复", "var(--text-secondary)"], milestone: ["里程碑", "var(--good)"] };
+const VSRC = v => VIDEO + v;
+const fig = m => m.video
+  ? `<figure><video controls preload="none" poster="${m.img}" src="${VSRC(m.video)}"></video><figcaption>${m.cap}</figcaption></figure>`
+  : `<figure><img src="${m.img}" alt="${m.cap}" loading="lazy"><figcaption>${m.cap}</figcaption></figure>`;
+document.getElementById("updated").textContent = UPDATED;
+document.getElementById("kpis").innerHTML = KPIS.map(k => `<div class="kpi"><div class="v">${k[0]}</div><div class="l">${k[1]}</div></div>`).join("");
+document.getElementById("events").innerHTML = EVENTS.map(e => {
+  const [label, color] = KIND[e.kind];
+  return `<div class="ev ${e.kind}"><div><div class="date">${e.date}</div><span class="tag kind" style="color:${color}">${label}</span></div>
+    <div><h3>${e.title}</h3><ul>${e.points.map(p => `<li>${p}</li>`).join("")}</ul>
+    ${e.refs ? `<div class="refs">证据：${e.refs}</div>` : ""}
+    ${e.media ? `<div class="media">${e.media.map(fig).join("")}</div>` : ""}</div></div>`;
+}).join("");
+document.getElementById("vers").innerHTML = VERS.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+document.getElementById("runrows").innerHTML = RUNS.map(r => `<tr><td class="num">${r[0]}</td><td>${r[1]}</td><td class="${r[2].startsWith("✓") ? "ok" : ""}">${r[2]}</td><td>${r[3]}</td></tr>`).join("");
+document.getElementById("gallery").innerHTML = GALLERY.map(fig).join("");
+document.getElementById("nextlist").innerHTML = NEXT.map(n => `<li>${n}</li>`).join("");
+})();
+</script>
+<script>
+
+(() => {
+const NS = "http://www.w3.org/2000/svg";
+const HFOV = 62, HALF = HFOV / 2, TARGET = 80;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const sleep = ms => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+const tween = (from, to, ms, fn) => new Promise(res => {
+  if (reduce) { fn(to); return res(); }
+  const t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    fn(from + (to - from) * e);
+    k < 1 ? requestAnimationFrame(tick) : res();
+  };
+  requestAnimationFrame(tick);
+});
+const pt = (cx, cy, r, deg) => { const a = deg * Math.PI / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+const wrap = d => ((d + 540) % 360) - 180;
+const pct = v => (v > 0 ? "+" : "") + v + "%";
+
+/* ---------- 俯视场景：车、视野扇形、目标 ---------- */
+function scene(svg) {
+  const cx = 150, cy = 165, R = 115;
+  el("circle", { cx, cy, r: R, fill: "none", stroke: "var(--grid)", "stroke-dasharray": "3 5" }, svg);
+  const wedge = el("path", { fill: "var(--series-1)", "fill-opacity": .13, stroke: "var(--series-1)", "stroke-opacity": .5 }, svg);
+  const [tx, ty] = pt(cx, cy, R, TARGET);
+  el("circle", { cx: tx, cy: ty, r: 9, fill: "var(--target)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  el("text", { x: tx, y: ty - 14, "text-anchor": "middle", "font-size": 12, fill: "var(--text-secondary)" }, svg).textContent = "目标 80°";
+  const car = el("g", {}, svg);
+  el("rect", { x: cx - 13, y: cy - 18, width: 26, height: 36, rx: 6, fill: "var(--surface-1)", stroke: "var(--text-primary)", "stroke-width": 1.5 }, car);
+  el("path", { d: `M${cx},${cy - 30} l-6,9 h12 z`, fill: "var(--text-primary)" }, car);
+  const heading = el("line", { x1: cx, y1: cy, stroke: "var(--text-primary)", "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+  const readout = el("text", { x: 10, y: 22, "font-size": 12.5, fill: "var(--text-secondary)" }, svg);
+  return {
+    set(h, flash = false) {
+      const [x1, y1] = pt(cx, cy, R + 18, h - HALF), [x2, y2] = pt(cx, cy, R + 18, h + HALF);
+      wedge.setAttribute("d", `M${cx},${cy} L${x1},${y1} A${R + 18},${R + 18} 0 0 1 ${x2},${y2} Z`);
+      wedge.setAttribute("fill-opacity", flash ? .3 : .13);
+      car.setAttribute("transform", `rotate(${h} ${cx} ${cy})`);
+      const [hx, hy] = pt(cx, cy, R, h);
+      heading.setAttribute("x2", hx); heading.setAttribute("y2", hy);
+      const e = wrap(TARGET - h);
+      readout.textContent = `车头 ${h.toFixed(0)}°   目标偏 ${e > 0 ? "+" : ""}${e.toFixed(0)}°`;
+    }
+  };
+}
+const bind = (id, fmt) => { const i = document.getElementById(id), o = document.getElementById(id + "o"); const u = () => o.textContent = fmt(+i.value); i.oninput = u; u(); return i; };
+
+/* ---------- 动画 1 ---------- */
+const sA1 = scene(document.getElementById("svgA1")), sA2 = scene(document.getElementById("svgA2"));
+const errA = bind("errA", pct);
+const judge = (h, st) => {
+  const e = wrap(TARGET - h), node = document.getElementById(st);
+  if (Math.abs(e) <= 6) { node.className = "status ok"; node.textContent = `✓ 目标在画面中央（偏 ${e.toFixed(0)}°）`; }
+  else if (Math.abs(e) <= HALF) { node.className = "status bad"; node.textContent = `✗ 偏了 ${e.toFixed(0)}°：还要再修正，靠近时会越走越偏`; }
+  else { node.className = "status bad"; node.textContent = `✗ 偏了 ${e.toFixed(0)}°：目标已经在画面外，跟丢`; }
+};
+let busyA = false;
+async function playA() {
+  if (busyA) return; busyA = true;
+  const actual = TARGET * (1 + errA.value / 100);
+  ["stA1", "stA2"].forEach(i => document.getElementById(i).textContent = "");
+  sA1.set(0); sA2.set(0); await sleep(300);
+  await Promise.all([tween(0, TARGET, 1200, h => sA1.set(h)), tween(0, actual, 1200, h => sA2.set(h))]);
+  judge(TARGET, "stA1"); judge(actual, "stA2"); busyA = false;
+}
+document.getElementById("playA").onclick = playA;
+sA1.set(0); sA2.set(0);
+
+/* ---------- 动画 2：和 patrol.py 的 _align_step / _on_align_frame 同一套规则 ---------- */
+const sB = scene(document.getElementById("svgB"));
+const errB = bind("errB", pct);
+let busyB = false;
+async function playB() {
+  if (busyB) return; busyB = true;
+  const k = 1 + errB.value / 100, log = document.getElementById("logB"), st = document.getElementById("stB");
+  log.innerHTML = ""; st.className = "status"; st.textContent = "舵机在侧边看到目标，摄像头回正";
+  let h = 0, expect = TARGET, measured = true;
+  sB.set(h); await sleep(500);
+  for (let n = 1; n <= 12; n++) {
+    const eTrue = wrap(TARGET - h), seen = Math.abs(eTrue) <= HALF;
+    if (n > 1) {
+      if (seen) { expect = eTrue; measured = true; }
+      else if (Math.abs(expect) <= 0.4 * HFOV) {
+        const li = document.createElement("li");
+        li.textContent = `没看到，1.5 s 后舵机在预计方位附近重扫，找到目标在 ${eTrue.toFixed(0)}°`;
+        log.appendChild(li); await sleep(900);
+        expect = eTrue; measured = true;
+      } else measured = false;
+      if (measured && Math.abs(expect) <= 6) {
+        st.className = "status ok"; st.textContent = `✓ 对准：目标偏 ${expect.toFixed(0)}°，共 ${n - 1} 步`;
+        busyB = false; return;
+      }
+    }
+    const step = Math.max(-15, Math.min(15, 0.8 * expect)), turned = step * k;
+    const li = document.createElement("li");
+    li.textContent = `${measured ? `看到目标在 ${expect.toFixed(0)}°` : `看不到，预计在 ${expect.toFixed(0)}°`} → 计划转 ${step.toFixed(0)}°，实际转 ${turned.toFixed(0)}°`;
+    log.appendChild(li);
+    expect -= step;
+    await tween(h, h + turned, 450, v => sB.set(v));
+    h += turned;
+    st.textContent = "看一眼…"; sB.set(h, true); await sleep(550); sB.set(h); st.textContent = "";
+  }
+  st.className = "status bad"; st.textContent = "步数用完"; busyB = false;
+}
+document.getElementById("playB").onclick = playB;
+sB.set(0);
+
+/* ---------- 动画 3：靠近 ---------- */
+const svgC = document.getElementById("svgC");
+const drift = bind("drift", v => v + "°");
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function simulate(closed, d) {
+  const r = rng(7), T = [300, 40], pts = [[300, 310]];
+  let [x, y] = pts[0], h = 0;
+  for (let i = 0; i < 16; i++) {
+    const dist = Math.hypot(T[0] - x, T[1] - y);
+    if (dist < 34) break;
+    if (closed) {
+      const bearing = Math.atan2(T[0] - x, y - T[1]) * 180 / Math.PI, e = wrap(bearing - h);
+      if (Math.abs(e) > 8) h += 0.8 * e * (0.9 + 0.2 * r());
+    }
+    h += d * (0.6 + 0.8 * r());              // 前进途中的偏航
+    x += 30 * Math.sin(h * Math.PI / 180); y -= 30 * Math.cos(h * Math.PI / 180);
+    pts.push([x, y]);
+    if (!closed && y < 40) break;
+  }
+  return pts;
+}
+function drawC(progress = 1) {
+  svgC.innerHTML = "";
+  for (let gy = 40; gy <= 310; gy += 45) el("line", { x1: 40, x2: 560, y1: gy, y2: gy, stroke: "var(--grid)" }, svgC);
+  el("line", { x1: 300, y1: 310, x2: 300, y2: 40, stroke: "var(--axis)", "stroke-width": 2, "stroke-dasharray": "6 6" }, svgC);
+  el("circle", { cx: 300, cy: 40, r: 10, fill: "var(--target)", stroke: "var(--surface-1)", "stroke-width": 2 }, svgC);
+  el("text", { x: 316, y: 44, "font-size": 12, fill: "var(--text-secondary)" }, svgC).textContent = "目标";
+  el("text", { x: 316, y: 314, "font-size": 12, fill: "var(--text-secondary)" }, svgC).textContent = "出发";
+  const d = +drift.value, res = {};
+  [["open", "var(--series-2)", false], ["closed", "var(--series-3)", true]].forEach(([key, color, closed]) => {
+    const p = simulate(closed, d), n = Math.max(1, Math.round(progress * (p.length - 1)));
+    const shown = p.slice(0, n + 1);
+    el("polyline", { points: shown.map(q => q.join(",")).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svgC);
+    shown.forEach((q, i) => i && el("circle", { cx: q[0], cy: q[1], r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 }, svgC));
+    const last = p[p.length - 1];
+    res[key] = Math.hypot(last[0] - 300, last[1] - 40);
+  });
+  return res;
+}
+let busyC = false;
+async function playC() {
+  if (busyC) return; busyC = true;
+  const st = document.getElementById("stC"); st.textContent = "";
+  let res;
+  await tween(0, 1, 2200, k => { res = drawC(k); });
+  const cm = px => Math.round(px / 270 * 150);   // 出发点到目标按 1.5 m 换算
+  st.className = "status";
+  st.innerHTML = `终点离目标：<span class="bad">开环 ${cm(res.open)} cm</span>　<span class="ok">闭环 ${cm(res.closed)} cm</span>（全程按 1.5 m 换算）`;
+  busyC = false;
+}
+document.getElementById("playC").onclick = playC;
+drift.addEventListener("input", () => { drawC(1); document.getElementById("stC").textContent = ""; });
+drawC(1);
+
+/* ---------- 罗盘分数直方图（真车 66 次比对） ---------- */
+const SCORES = [0.311,0.333,0.371,0.372,0.384,0.389,0.397,0.404,0.411,0.429,0.470,0.471,0.473,0.487,0.508,0.530,0.535,0.560,0.571,0.580,0.594,0.601,0.611,0.614,0.619,0.623,0.628,0.633,0.646,0.648,0.658,0.671,0.675,0.678,0.678,0.682,0.684,0.688,0.695,0.701,0.701,0.708,0.721,0.727,0.747,0.748,0.752,0.765,0.783,0.801,0.815,0.824,0.826,0.832,0.837,0.841,0.856,0.870,0.886,0.899,0.904,0.906,0.910,0.959,0.980,0.995];
+const hist = document.getElementById("hist"), tip = document.getElementById("tip");
+const L = 46, Rr = 620, T0 = 20, B = 220, lo = 0.30, hi = 1.0, w = 0.05;
+const bins = []; for (let a = lo; a < hi - 1e-9; a += w) bins.push({ a, b: a + w, n: 0 });
+SCORES.forEach(s => { const i = Math.min(bins.length - 1, Math.floor((s - lo) / w + 1e-9)); bins[i].n++; });
+const maxN = 12, X = v => L + (v - lo) / (hi - lo) * (Rr - L), Y = n => B - n / maxN * (B - T0);
+for (let n = 0; n <= maxN; n += 4) {
+  el("line", { x1: L, x2: Rr, y1: Y(n), y2: Y(n), stroke: "var(--grid)" }, hist);
+  el("text", { x: L - 8, y: Y(n) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--text-muted)" }, hist).textContent = n;
+}
+el("text", { x: 12, y: T0 - 6, "font-size": 11, fill: "var(--text-muted)" }, hist).textContent = "次数";
+bins.forEach(bn => {
+  const x0 = X(bn.a) + 1, x1 = X(bn.b) - 1, y = Y(bn.n), r = Math.min(4, (B - y) / 2);
+  if (bn.n) el("path", { d: `M${x0},${B} V${y + r} Q${x0},${y} ${x0 + r},${y} H${x1 - r} Q${x1},${y} ${x1},${y + r} V${B} Z`, fill: "var(--series-1)" }, hist);
+  const hit = el("rect", { x: X(bn.a), y: T0, width: X(bn.b) - X(bn.a), height: B - T0, fill: "transparent" }, hist);
+  hit.addEventListener("mousemove", ev => { tip.style.opacity = 1; tip.style.left = ev.clientX + 12 + "px"; tip.style.top = ev.clientY - 30 + "px"; tip.textContent = `分数 ${bn.a.toFixed(2)}–${bn.b.toFixed(2)}：${bn.n} 次`; });
+  hit.addEventListener("mouseleave", () => tip.style.opacity = 0);
+});
+el("line", { x1: L, x2: Rr, y1: B, y2: B, stroke: "var(--axis)" }, hist);
+for (let v = 0.3; v <= 1.0001; v += 0.1) el("text", { x: X(v), y: B + 16, "text-anchor": "middle", "font-size": 11, fill: "var(--text-muted)" }, hist).textContent = v.toFixed(1);
+el("text", { x: (L + Rr) / 2, y: B + 34, "text-anchor": "middle", "font-size": 11.5, fill: "var(--text-secondary)" }, hist).textContent = "匹配分数（相关系数）";
+const tx = X(0.93);
+el("line", { x1: tx, x2: tx, y1: T0, y2: B, stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-dasharray": "4 3" }, hist);
+el("text", { x: tx - 6, y: T0 + 12, "text-anchor": "end", "font-size": 12, fill: "var(--text-primary)" }, hist).textContent = "采信门槛 0.93 →";
+const med = X(0.675);
+el("line", { x1: med, x2: med, y1: T0 + 26, y2: B, stroke: "var(--text-muted)", "stroke-dasharray": "2 3" }, hist);
+el("text", { x: med + 6, y: T0 + 36, "font-size": 12, fill: "var(--text-secondary)" }, hist).textContent = "中位数 0.675";
+document.querySelector("#histTable tbody").innerHTML = bins.map(bn => `<tr><td>${bn.a.toFixed(2)}–${bn.b.toFixed(2)}</td><td class="num">${bn.n}</td></tr>`).join("");
+
+/* ---------- 误差清单 ---------- */
+const FIXED = '<span class="tag ok">已处理</span>', NEW = '<span class="tag" style="color:var(--series-3)">新方案，待真车验证</span>', OFF = '<span class="tag" style="color:var(--text-muted)">已关闭</span>';
+const ERRS = [
+  ["转动", "原地转速 70°/s", "约 200°/s：60 ms ≈ 11°，80 ms ≈ 15°~18°（标定 4 次，置信度约 0.5），基本线性", "自检指令 12° 实际 35°；名义 120° 的转身实际约 360°，又被误报成「车没转」", "标定测转速；默认改 200°/s；转动模型只吸收和预测相差 2 倍以内的实测", FIXED],
+  ["对准", "舵机侧边看到目标后，车身一次转准", "瓶子在 +69°~+91° 被发现；舵机交接对准反复偏 15°~24°", "一次运行里 7 次「对准时丢失」，始终没对准", "摄像头回正 + 每步 ≤15° 闭环（动画 ①②）", NEW],
+  ["靠近", "确认方向后直线前进", "前进测车头方向两次：+20.2°（舵机 65°）、−26.5°（舵机 85°）", "麦轮前进本身会偏航，直冲会越走越偏", "每步重新检测，偏差 >8° 先原地修正（动画 ③）", NEW],
+  ["朝向估计", "视觉罗盘能测出每次实际转角", "66 次比对仅 2 次采信，分数中位数 0.675（门槛 0.93）", "朝向只能靠推算；罗盘还偶尔把车身转角估错", "默认关闭（compass=False），覆盖图按推算朝向记（图表 ④）", OFF],
+  ["标定", "前进时的扩展焦点 = 车头方向，可自动测舵机中心", "两次结果相差 46.7°，互相矛盾", "舵机中心被写成 58°，与录像判断的约 65° 不符", "默认不做（heading=False），舵机中心在控制台手动 Set center", OFF],
+  ["舵机中心", "舵机 90° = 正对车头", "录像判断约 65°，偏约 25°", "对准偏、手动开车看着像斜着走", "手动 Set center，扫描视点随中心重排", FIXED],
+  ["画面", "画面方向正常", "画面上下颠倒", "左右判断反了", "config/camera.json 设 flip = rot180", FIXED],
+  ["画面时序", "约 6.6 帧/秒、均匀到达", "中位 10~12 帧/秒，成串到达时 6~75 帧/秒", "按帧数判丢失（6 帧）实际只等了约 0.6 s，目标刚被检测漏掉就判丢", "丢失改为按时间：1.5 s 没看到才算", FIXED],
+  ["指令延迟", "指令立即执行", "WebSocket 指令延迟中位 42~80 ms，最大约 390 ms", "补发的停车会截短晚到的脉冲；网络发送占着状态锁时界面卡 3.01 s", "脉冲截止按实际发送时刻 + 50 ms 余量；发送和状态分两把锁", FIXED],
+  ["测量工具", "画面平移（相位相关）能测出每次转角", "转动曲线 28 个点大多置信度 ≤ 0.18，拟合出转速 −33°/s（无意义）", "曲线数据不能用", "改为可选（--profile），转速以标定为准", OFF],
+  ["检测", "目标在画面任何位置检测率一样", "瓶子在画面边缘置信度 0.27~0.7", "边缘时有时无，对准中更容易跟丢", "跟踪门槛降到 0.25；只认预计方位附近的检测", FIXED],
+  ["网络", "电脑直连小车热点", "代理软件 TUN 模式截获发往 192.168.4.1 的连接", "指令超时、延迟飙升", "启动前检查路由，走 utun 就拒绝开始巡检", FIXED],
+];
+document.getElementById("errs").innerHTML = ERRS.map((r, i) => `<tr><td class="num">${i + 1}</td>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+
+/* ---------- 时间线 ---------- */
+const TL = [
+  ["第一版：扫描 + 舵机找 + 车身大步转", "舵机在 5 个视点看，车身每次转 120°；对准按 0.7 × 偏角转车身。仿真成功率 99%，但仿真假设的转速是 70°/s。"],
+  ["上真车：车比假设快约 3 倍（D-018）", "自检、标定、转身全部过量。加了自适应标定、「转速 + 滑行」转动模型、舵机交接对准（舵机一步步回正、车身跟着转）。"],
+  ["加视觉罗盘和前进测中心", "想用画面比对测实际转角、用扩展焦点测车头方向，替代没有的编码器和 IMU。模拟器里有效，真车上都不可靠（误差清单 4、5）。"],
+  ["一键真车会话（session_20261126_161537）", "离线跑完标定 + 无目标巡检 + 找瓶子，暴露问题：罗盘几乎不匹配、前进测中心矛盾、对准中 7 次丢失。"],
+  ["现在：闭环跟随（D-020）", "参照厂商颜色/人脸跟随例程：摄像头回正，车身每步 ≤15°、转完看一眼；靠近每步检测修正；丢失按时间判断；罗盘与前进测中心默认关闭。仿真 70°~90° 目标 79~80/80 对准，下一步真车验证。"],
+];
+document.getElementById("timeline-iter").innerHTML = TL.map((t, i) => `<div class="item${i === TL.length - 1 ? " now" : ""}"><h3>${t[0]}</h3><div class="muted">${t[1]}</div></div>`).join("");
+})();
+
+</script>
+</body>
+</html>

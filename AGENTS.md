@@ -45,9 +45,14 @@
 PORT=/dev/cu.wchusbserial140 ./scripts/build_firmware.sh --upload   # 上传（先拔摄像头线！）
 ./scripts/run_console.sh --mock    # 手机/电脑控制台（模拟器）；真机去掉 --mock，见 docs/APP.md
 .venv/bin/python tools/calibrate_camera.py servo|rotate|detect   # 巡检标定（需控制台服务在跑）
+.venv/bin/python tools/run_report.py   # 真车运行记录报告（captures/runs/），改巡检前先看它
 ```
 
 ## 6. 工作完成时
+- **所有改动都要留痕**：在 `docs/history/index.html`（项目全过程，给组员做展示用）底部的数据块里追加一条
+  （`EVENTS` 时间线、`RUNS` 真车运行、`VERS` 算法换代、`GALLERY` 图片视频；误差清单 `ERRS` 在最后一段脚本（误差动画部分））。
+  可以覆盖旧结论，但保留失败的尝试和当时的判断。图片压缩后放 `docs/history/media/`；视频不入库，放 `captures/recordings/mp4/`。
+  改完运行 `tools/publish_history.sh` 重新发布到 Vercel（https://search-car-demo.vercel.app/history/）。
 - 更新 `docs/PROJECT_STATUS.md` 中对应模块的状态、日期和证据（实测数字、日志路径），放进**同一个 PR**。
 - 做了设计取舍就在 `docs/DECISIONS.md` 追加一条。
 - 新增协议、引脚、踩坑信息写进 `docs/HARDWARE_PROTOCOL.md`。
