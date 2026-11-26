@@ -49,13 +49,16 @@ class PatrolConfig:
     hfov_deg: float = 55.0  # 摄像头水平视场角（tools/calibrate_camera.py）
     pan_sign: int = 1  # 舵机角度增大时视线向右为 +1
     servo_center: int = SERVO_CENTER  # 摄像头正对车头时的舵机角度（舵机装配有偏差，按实测设）
-    rotate_sign: int = 1  # 「右转」指令让视线在画面里向右转为 +1（每次巡检会用小转一下自检并纠正）
+    rotate_sign: int = 1  # 「右转」指令让视线在画面里向右转为 +1
+    # 发现目标后先小转一下自检转向。转向已经实测标定过（config/patrol.json 有 rotate_sign）就不用：
+    # 多一次转动就多一次跟丢的机会（2026-11-26 人偶很近时，自检一转就再也没检到）
+    probe_direction: bool = True
     rotate_deg_per_s: float = 200.0  # 原地旋转角速度（默认速度 75/255 下；真车实测约 200）
-    frame_latency_s: float = 0.3  # 画面从拍摄到电脑收到的延迟（真车画面成串到达，留足余量）
+    frame_latency_s: float = 0.2  # 画面从拍摄到电脑收到的延迟（迟到的旧画面另由 stale_max_s 过滤）
     # ---- 扫描 ----
     viewpoints: tuple[int, ...] = (35, 62, 90, 118, 145)
-    servo_settle_s: float = 0.3
-    body_settle_s: float = 0.45
+    servo_settle_s: float = 0.25
+    body_settle_s: float = 0.35
     frames_per_view: int | None = None  # None：按 detect_prob 自动算，使漏看概率 < 10%
     view_timeout_s: float = 2.5  # 等不到新帧就放弃这个视点（不计入覆盖）
     body_step_deg: float = 120.0
@@ -827,7 +830,7 @@ class Patrol:
         self.target_rel = rel
         self._event(f"Target confirmed at {rel:+.0f} deg")
         self.act.signal("found")
-        if self.cfg.drive and not self._dir_known:
+        if self.cfg.drive and self.cfg.probe_direction and not self._dir_known:
             # 转向自检：舵机不动，车身朝目标小转一下。转对了，目标在画面里应向反方向移动；
             # 移动量 / 指令转角 = 实际转速倍率
             self.s.phase = "PROBE"

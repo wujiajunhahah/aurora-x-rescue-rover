@@ -103,6 +103,8 @@ def load_patrol_config(
                 setattr(cfg, k, tuple(v) if isinstance(v, list) else v)
     if "viewpoints" not in data:  # 扫描视点跟着舵机中心走
         cfg.viewpoints = viewpoints_around(cfg.servo_center)
+    if "rotate_sign" in data:  # 转向已经在真车上实测过：发现目标后不用再小转自检
+        cfg.probe_direction = False
     return cfg
 
 
