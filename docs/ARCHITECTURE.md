@@ -60,3 +60,13 @@ tests/                     单元测试（不依赖硬件）
 tools/                     需要硬件在线的手动探测脚本
 scripts/                   环境与固件构建脚本
 ```
+
+## 6. 2026-11-26 视觉实验入口
+
+当前固定增强实现为`src/search_car/enhance.py`中的`mannequin_114_input`。离线与实时对照共同使用`tools/check_person_videos.py`中的`comparison_frame`，两路输入来自同一张源帧，原画使用YOLO输入尺寸参数640，增强后使用320，均采用CPU和0.25阈值。
+
+- `tools/preview_live_compare.py`接入真实MJPEG。读取线程持续取流并覆盖最新帧，主线程对该帧生成原画和增强两个检测结果，显示1200×652对照窗口。未及时处理的旧帧被跳过。
+- `tools/check_person_videos.py`提供本地录像检测、结果导出和循环对照，固定预设名称为`mannequin-114`。
+- `tools/tune_enhancement.py`提供人工CLAHE、锐化及可选维纳去模糊试验，保存逐帧参数、检测框和操作记录。
+
+以上工具构成当前视觉实验路径，连续帧确认和车辆控制状态机仍需后续接入。参数、实验指标与适用范围见 [VISION_EXPERIMENTS.md](VISION_EXPERIMENTS.md)，整体进度见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
