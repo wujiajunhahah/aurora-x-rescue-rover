@@ -244,19 +244,19 @@
       ['Commands', L.ok ? 'ok' : L.ok === false ? 'bad' : 'wait', L.ok ? `${L.latency_ms} ms` : (L.error || 'not sent yet')],
       ['Firmware', s.config_ok ? 'ok' : s.config_ok === false ? 'bad' : 'wait', s.config_ok ? 'watchdog, e-stop, mute set' : s.config_ok === false ? 'config not delivered' : 'waiting'],
       ['Detector', D.state === 'ready' ? 'ok' : D.state === 'failed' ? 'bad' : 'wait', D.state === 'ready' ? D.name : (D.error || D.state)],
-      ['Calibration', C.state === 'done' ? 'ok' : C.state === 'running' ? 'wait' : C.state === 'never' && !C.blocked ? 'wait' : 'bad',
-        C.state === 'running' ? `measuring ${C.step}…` : C.blocked ? `car did not move: put the wheels down, check battery` : C.state === 'never' ? 'runs on first Start' : C.state === 'done' ? 'measured this session' : (C.error || C.state)],
+      ['Calibration', C.state === 'done' ? 'ok' : C.state === 'running' ? 'wait' : C.state === 'never' && !C.blocked ? 'ok' : 'bad',
+        C.state === 'running' ? `measuring ${C.step}…` : C.blocked ? `car did not move: put the wheels down, check battery` : C.state === 'never' ? 'using saved values (Calibrate now to re-measure)' : C.state === 'done' ? 'measured this session' : (C.error || C.state)],
     ];
     $('#preList').innerHTML = rows.map(([k, st, v]) => `<li class="${st}"><b>${k}</b><i title="${String(v).replace(/"/g, '&quot;')}">${v}</i></li>`).join('');
     const ready = rows.slice(0, 5).every((r) => r[1] === 'ok');
     $('#tagPre').textContent = ready ? 'ready' : 'check';
     $('#tagPre').className = 'tag' + (ready ? ' live' : ' sim');
-    $('#calInfo').textContent = `FOV ${cfg.hfov_deg}° · servo ${cfg.pan_sign > 0 ? '+' : '−'} · turn ${Math.round(cfg.rotate_deg_per_s)}°/s ${cfg.rotate_sign > 0 ? '+' : '−'}`;
+    $('#calInfo').textContent = `FOV ${cfg.hfov_deg}° · servo ${cfg.pan_sign > 0 ? '+' : '−'} · turn ${Math.round(cfg.rotate_deg_per_s)}°/s ${cfg.rotate_sign > 0 ? '+' : '−'} · center ${cfg.servo_center}°`;
     $('#btnCal').disabled = C.state === 'running';
   }
 
   $('#btnPatrol').onclick = async () => {
-    const r = await post('/api/patrol', { action: patrolActive ? 'stop' : 'start' });
+    const r = await post('/api/patrol', patrolActive ? { action: 'stop' } : { action: 'start', calibrate: false });
     if (r && r.ok === false) banner(r.error === 'detector not ready' ? 'Detector is still loading.' : r.error === 'emergency stop is active' ? 'Release the emergency stop first.' : r.error, 'bad', 5000);
     else if (r && r.calibrating) banner('Calibrating first (camera, then small turns). Patrol starts by itself.', 'info', 5000);
     buzz(20);
@@ -283,7 +283,7 @@
       el.classList.toggle('done', ci > i && ci >= 0);
     });
     const idle = P.phase === 'IDLE';
-    $('#autoMsg').textContent = calibrating ? `Calibrating ${C.step} before the patrol…` : idle && C && C.blocked ? 'Not started: the car did not move during calibration. Put the wheels on the floor, check the battery, then Start again.' : idle ? 'Ready. The car scans with the camera, then turns 120° and scans again.' : P.message;
+    $('#autoMsg').textContent = calibrating ? `Calibrating ${C.step} before the patrol…` : idle && C && C.blocked ? 'Not started: the car did not move during calibration. Put the wheels on the floor, check the battery, then Start again.' : idle ? 'Ready. The camera scans; once the target is confirmed the camera centers and the car turns ≤15° at a time to face it, then steps closer, re-checking every step.' : P.message;
     $('#aElapsed').textContent = idle ? '–' : P.elapsed + ' s';
     $('#aSector').textContent = idle ? '–' : `${P.sector + 1} · view ${Math.min(P.viewpoint + 1, P.viewpoints)}/${P.viewpoints}`;
     const covered = P.coverage.filter((x) => x < 0.2).length / P.coverage.length;
