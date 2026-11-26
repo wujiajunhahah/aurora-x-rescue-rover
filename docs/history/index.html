@@ -295,7 +295,7 @@ iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radiu
 
 <script>
 /* ================= 数据：追加记录只改这里 ================= */
-const UPDATED = "2026-11-26 18:00";
+const UPDATED = "2026-11-26 18:15";
 const KPIS = [
   ["3 / 3", "真车找到乌龙茶瓶并停车（11-26 17:00 前后，离线）"],
   ["8~29 s", "从开始巡检到到达"],
@@ -399,6 +399,11 @@ const EVENTS = [
              "还没验证：其他片段（离线 0~9/40）、车在动时、空场误检、真车巡检"],
     refs: "docs/VISION_EXPERIMENTS.md · src/search_car/enhance.py · config/targets.json mannequin-cv",
     media: [{ img: "media/rec_20261126_140114.jpg", video: "rec_20261126_140114.mp4", cap: "140114：增强后 40/40 检到人偶" }] },
+  { date: "2026-11-26 18:15", kind: "fix", title: "操作手册同步：一个手册覆盖瓶子和人偶",
+    points: ["docs/EXPERIMENT_OOLONG.md 重写为当前流程：选目标（bottle / mannequin / mannequin-cv）、一键脚本、网页控制台、Log 对照表、常见问题",
+             "一键脚本加 --target，找人偶：tools/real_car_session.py --target mannequin-cv",
+             "速度实测：mannequin-cv（增强 + YOLO）CPU 约 20 ms/帧，比 MPS（33 ms）快，保留振轩的 CPU 设置"],
+    refs: "docs/EXPERIMENT_OOLONG.md · tools/real_car_session.py" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],

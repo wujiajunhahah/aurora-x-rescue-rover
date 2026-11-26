@@ -1,7 +1,8 @@
-"""真车一键找乌龙茶：离线运行，启动控制台后直接开始搜索，结果打包到 captures/sessions/<时间>/。
+"""真车一键找目标（瓶子、人偶…）：离线运行，启动控制台后直接搜索，结果打包到 captures/sessions/。
 
     cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
     ../.venv/bin/python tools/real_car_session.py               # 直接找瓶子（用已保存的真车参数）
+    ../.venv/bin/python tools/real_car_session.py --target mannequin-cv   # 找人偶（装膜 + 增强）
     ../.venv/bin/python tools/real_car_session.py --trials 3    # 连找 3 次，每次换个摆放角度
     ../.venv/bin/python tools/real_car_session.py --calibrate   # 先重新标定（换了电池/地面时）
 
@@ -102,7 +103,7 @@ def preflight() -> list[str]:
     return notes
 
 
-def start_console(port: int, out: Path, mock: bool) -> subprocess.Popen:
+def start_console(port: int, out: Path, mock: bool, target: str) -> subprocess.Popen:
     log = open(out / "console_stdout.txt", "w")  # noqa: SIM115
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     cmd = [
@@ -110,7 +111,7 @@ def start_console(port: int, out: Path, mock: bool) -> subprocess.Popen:
         "-m",
         "search_car.server",
         "--target",
-        "bottle",
+        target,
         "--port",
         str(port),
         "--host",
@@ -158,6 +159,7 @@ def run_patrol(base: str, seconds: float, until_done: bool) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--target", default="bottle", help="找什么（config/targets.json 里的名字）")
     ap.add_argument("--trials", type=int, default=1, help="找几次（每次换个摆放角度）")
     ap.add_argument("--calibrate", action="store_true", help="先重新标定（换了电池或地面时）")
     ap.add_argument("--profile", action="store_true", help="先测转动/前进曲线（排查用）")
@@ -177,7 +179,7 @@ def main() -> None:
         summary["preflight"] = ["mock"] if args.mock else preflight()
         port = free_port()
         base = f"http://127.0.0.1:{port}"
-        proc = start_console(port, out, args.mock)
+        proc = start_console(port, out, args.mock, args.target)
         st = wait_until(
             lambda: (s := api(base, "/api/status")) and s["stream"]["connected"] and s, 30
         )
@@ -226,9 +228,9 @@ def main() -> None:
             print(f"  calibration: {cal['state']} {cal['result']} {cal['error']}")
             summary["steps"]["calibration"] = cal
 
-        trials = summary["steps"]["bottle"] = []
+        trials = summary["steps"]["search"] = []
         for k, where in enumerate(PLACEMENTS[: args.trials], 1):
-            confirm(f"找乌龙茶 {k}/{args.trials}：瓶子竖着放在{where}，车四周留 50 cm")
+            confirm(f"找 {args.target} {k}/{args.trials}：目标放在{where}，车四周留 50 cm")
             st = run_patrol(base, 180, until_done=True)
             p = st["patrol"]
             row = {"placement": where, "result": p["result"], "message": p["message"]}
