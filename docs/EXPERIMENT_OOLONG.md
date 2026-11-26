@@ -3,7 +3,9 @@
 流程：扫描 → 确认 → 转向自检 → 对准 → 靠近 → 停车。全程静音（固件默认静音，控制台每 5 s 重发 `$S0#`）。
 **离线运行**：电脑只连小车热点，不需要外网。固件不用重新烧录（车上是固件 v2，提交 `26c2158`），改动都在电脑端。
 
-最后更新：2026-11-26。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）。
+最后更新：2026-11-26 19:00。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶还没上真车。
+
+**最快上手**：退出 FlClash → WiFi 连 `Yahboom_ESP32_WIFI` → 复制第 2 节的一条命令 → 按回车开始。
 
 ## 0. 选目标
 目标都定义在 `config/targets.json`（模型、类别、增强、靠近参数），启动时用 `--target <名字>` 选：
@@ -12,6 +14,7 @@
 |---|---|---|---|
 | `bottle` | 乌龙茶瓶（任何瓶子） | YOLO26n 预训练 bottle 类 | **真车 3/3 到达** |
 | `mannequin` | 木质人偶，**不装模糊膜** | YOLO26n 预训练 person 类 | 未上真车 |
+| `person` | 真人 | YOLO26n 预训练 person 类 | 未上真车 |
 | `mannequin-cv` | 木质人偶，**装模糊膜** | 振轩的增强预设（局部归一化 + 缩放补边）+ person 类，约 20 ms/帧 | 离线：140114 号片段 0/40 → 40/40，其他片段 0~9/40；未上真车 |
 
 换人偶建议按顺序：先不装膜跑 `mannequin`（确认搜索、靠近、停车距离），再装膜跑 `mannequin-cv`（确认增强）。
@@ -21,8 +24,11 @@
 - 场地：地面平整，小车四周至少留 **1 m** 空地，没有台阶和桌沿。
 - 目标：放在车前方 **0.5~1 m**（瓶子竖着放；远于约 1.2 m 检测不到）。附近不要有别的瓶子或人形物体。
 - 摄像头串口线插回 J19，打开电池开关，RGB 灯应为**白色**（红色 = 误进红外模式，断电重开，开机 5 秒内别碰按键）。
-- **彻底退出 FlClash**（菜单栏图标也退出）：TUN 开着时指令走 utun，会超时、停车晚几秒。脚本和控制台检测到会拒绝开始。
 - 电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
+- **彻底退出 FlClash**：菜单栏 FlClash 图标 → 退出（只关「系统代理」不够，TUN 模式还会截获发往小车的流量，指令超时、停车晚几秒）。没退出时脚本会报 `发往小车的流量走 utun4（代理 TUN）`，控制台会拒绝开始巡检（2026-11-26 18:58 就被这样拦下过一次）。检查方法，输出里 `interface:` 应该是 `en0`，不是 `utun…`：
+  ```bash
+  route -n get 192.168.4.1
+  ```
 
 ## 2. 一键测试（推荐）
 找瓶子：
@@ -56,7 +62,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 1. 右上角 **Sensors → Preflight check**：前 5 项（Network、Camera、Commands、Firmware、Detector）全部打勾、显示 **READY**。
    Calibration 显示 `using saved values` 是正常的。
 2. **看舵机中心**：画面中心应正对车头。不正就用画面下方的舵机滑块调正，点 **Set center**（立即生效并保存；现在是 65°）。
-3. 建议先点 Capture → **Record** 录像（成功的实验要留录像，见第 7 节）。
+3. 建议先点 Capture → **Record** 录像（成功的实验要留录像，见第 8 节）。
 4. 切到 Patrol，点 **Start**：直接开始搜索，不再先标定。需要重新标定时点 **Calibrate now**（车会原地左右小转几下）。
 
 **第一次跑新固件**：先把车垫起来让轮子悬空，点 Forward / Turn left / Turn right（各 0.2 s）确认方向对，再放回地面。
@@ -99,6 +105,8 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | 对准后车头仍偏 | 舵机中心不对 | 控制台调舵机到正对车头，点 Set center |
 | 停得太远/太近 | 靠近参数不适合这个目标 | 改 `config/targets.json` 里该目标的 `patrol`（`arrive_cm`、`arrive_box_h`、`far_size`、`close_size`） |
 | Preflight Firmware ✗、面板很久才更新 | 指令发不出去（代理 TUN、热点断了） | 退出 FlClash，确认连着小车热点 |
+| 脚本说 `发往小车的流量走 utun…（代理 TUN）` | FlClash 的 TUN 模式还开着 | 菜单栏 FlClash → 退出，再运行；用第 1 节的 `route` 命令确认是 `en0` |
+| 报 `unrecognized arguments: # …` | 复制命令时带上了 `#` 注释（zsh 当成参数） | 只复制命令本身，一次一条 |
 | 脚本说 `控制台拒绝开始：emergency stop is active` | 急停没松开 | 控制台里松开 E-STOP |
 | 脚本说 `检测模型没加载好` | 模型文件缺失或加载失败 | 看 `captures/sessions/<时间>/console_stdout.txt` |
 
