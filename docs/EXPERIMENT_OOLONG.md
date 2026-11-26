@@ -25,11 +25,15 @@
 - 电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
 
 ## 2. 一键测试（推荐）
+找瓶子：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
-../.venv/bin/python tools/real_car_session.py                          # 找瓶子
-../.venv/bin/python tools/real_car_session.py --target mannequin-cv    # 找人偶（装膜）
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py
 ```
+找人偶（装模糊膜）：
+```bash
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py --target mannequin-cv
+```
+一次只复制一条。终端（zsh）不认命令后面的 `#` 注释，会当成参数报 `unrecognized arguments`。
 脚本：检查网络 → 启动控制台（自己选 8090 以上的空闲端口）→ 等检测模型加载 → **按回车** → 搜索、对准、靠近、停车
 （最多 180 s）→ 打包结果到 `captures/sessions/<时间>/`。**不会重新标定**，用 `config/patrol.json` 里上次真车测的参数。
 
@@ -44,9 +48,9 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
 
 ## 3. 用网页控制台（手动操作 / 演示）
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
-./scripts/run_console.sh --target bottle          # 人偶：--target mannequin-cv
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/run_console.sh --target bottle
 ```
+找人偶就把最后的 `bottle` 换成 `mannequin-cv`（装膜）或 `mannequin`（不装膜）。
 浏览器打开 <http://localhost:8080>，应看到**正立**的画面。检测模型加载约 4 秒，之后显示例如 `yolo26n · bottle @ 640`。
 
 1. 右上角 **Sensors → Preflight check**：前 5 项（Network、Camera、Commands、Firmware、Detector）全部打勾、显示 **READY**。
@@ -106,9 +110,13 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
 ## 8. 记录与留痕
 - 每次自动写**运行记录** `captures/runs/<启动时间>/`（配置、代码版本、每条指令、巡检事件、状态快照）。
 - 看报告（不用联网）：
+  最近一次的结果、各阶段用时、事件和自动标出的异常：
   ```bash
-  ../.venv/bin/python tools/run_report.py          # 最近一次：结果、各阶段用时、事件、自动标出的异常
-  ../.venv/bin/python tools/run_report.py --all    # 所有记录，一行一次巡检
+  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py
+  ```
+  所有记录，一行一次巡检：
+  ```bash
+  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py --all
   ```
 - 录像在 `captures/recordings/`（转 mp4：`ffmpeg -i x.avi -c:v libx264 -pix_fmt yuv420p x.mp4`，放 `captures/recordings/mp4/`）。
 - **每次实验都要在项目全过程页留痕**：`docs/history/index.html` 底部的 `RUNS`（真车运行）和 `EVENTS`（时间线）各加一条，
