@@ -93,7 +93,7 @@ NOT_FOUND  至少扫完一整圈且所有方位都看过，或扫满 2 圈
 
 ## 6. 和视觉同学的接口
 检测器只要实现 `Detector.detect(frame_bgr) -> list[Detection]`（`vision.py`），坐标归一化到 0~1：
-`Detection(cx, cy, w, h, conf, label)`。现在的 `YoloPersonDetector` 只是基线（原图跑预训练 YOLO26n 的 person 类），
+`Detection(cx, cy, w, h, conf, label)`。现在的 `YoloDetector` 只是基线（目标与模型在 `config/targets.json` 配，见 VISION_INTERFACE §5）（原图跑预训练 YOLO26n 的 person 类），
 增强、微调、连续帧跟踪由视觉同学替换进来，巡检逻辑不用改。
 
 ## 7. 已知限制

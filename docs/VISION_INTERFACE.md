@@ -5,15 +5,15 @@
 
 负责人：识别 Guo Zhenxuan；运动控制 Wu Jiajun。接口字段要改，先在 issue 里 @ 对方。
 
-## 1. 接口（`src/search_car/vision.py`）
+## 1. 接口（`src/search_car/detection.py`）
 
 ```python
 class Detector(Protocol):
     name: str                                         # 显示在控制台上，例如 "yolo26n · person @ 640"
     def detect(self, frame_bgr) -> list[Detection]: ...
 
-@dataclass
-class Detection:            # src/search_car/patrol.py
+@dataclass(frozen=True)
+class Detection:            # src/search_car/detection.py
     cx: float               # 框中心 x，0~1（画面左 → 右）
     cy: float               # 框中心 y，0~1（画面上 → 下）
     w: float                # 框宽，占画面宽度的比例
@@ -55,33 +55,29 @@ class Detection:            # src/search_car/patrol.py
 ../.venv/bin/python tools/calibrate_camera.py detect
 ```
 
-## 5. 接进来的方法
-1. 在 `vision.py` 里写一个类，实现 `name` 和 `detect()`。增强（CLAHE 等）放在 `detect()` 里面，先增强再检测。
-2. 在 `server.py` 里 `make = lambda: YoloDetector(target)` 这一行换成你的类，或在 `TARGETS` 里加一项。
-3. 启动并看画面上的框：
-   ```bash
-   cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
-   ./scripts/run_console.sh --target person            # 真车（电脑连小车热点，关掉代理的 TUN）
-   ./scripts/run_console.sh --mock                     # 没有车：模拟器（用模拟检测，不跑你的模型）
-   ```
-4. 跑测试：`PYTHONPATH=src ../.venv/bin/python -m pytest -q`（巡检逻辑的仿真，不依赖模型）。
+## 5. 接进来的方法（只改配置，不改巡检和控制台）
+所有目标都在 **`config/targets.json`**：每个目标 = 检测器配置 `detector` + 靠近参数 `patrol` + 说明 `note`。
+启动时 `./scripts/run_console.sh --target <名字>`，名字就是 JSON 里的键。
 
-离线调试不需要车：控制台 Capture → Record 录下的视频在 `captures/recordings/*.avi`（不进仓库，向 Wu Jiajun 要），
-逐帧读出来调用 `detect()` 就能算第 4 节的指标。
+| 想做的事 | 改哪里 |
+|---|---|
+| 换目标类别（瓶子 → 人偶） | `--target mannequin`；或在 targets.json 加一项（COCO 类别号写在 `classes`） |
+| 换自己训练的模型 | `detector.weights` 改成 `models/<名字>.pt`，删掉 `classes`（`tools/train_target.py` 训练） |
+| 检测前加增强（CLAHE、局部归一化…） | `detector.enhance: "search_car.enhance:函数名"`，函数签名 BGR → BGR |
+| 增强改变了画面大小（缩放 + 补边） | 再加 `detector.letterbox: {"scale": s, "pad_x": 左补边, "pad_y": 上补边}`，框坐标会自动换回原图 |
+| 用自己的检测器类 | `detector.kind: "包.模块:类名"`，其余字段作为构造参数；类只要有 `name` 和 `detect()` |
+| 改靠近方式（框宽/框高、到达距离） | `patrol` 里写 `PatrolConfig` 的字段；写另一个目标的名字表示沿用它 |
 
-## 6. 现在要先回答的问题：人偶认不认得出来？
-最终演示的目标是**木质关节人偶**（约 44 cm 高）。顺序：
-1. **真人**：`--target person`，人站在小车前 1~3 m，看控制台上有没有 `person` 框。预训练 COCO 里有 person 类，预期能检到。
-2. **人偶**：同样 `--target person`，人偶放在 0.5~1.5 m。
-   - 检得到、检出率够（第 4 节）→ **不用训练**，直接用预训练 person 类。
-   - 检不到或很不稳 → 自己做数据：用小车录人偶视频（不同距离、角度、背景，再录一些没有人偶的画面当负样本），
-     `tools/autolabel.py --cls 0` 先用 person 类自动标，检不到的帧要手工补框，再 `tools/train_target.py --name doll` 微调，
-     得到 `models/doll.pt`，在 `TARGETS` 里加 `"doll"`。
-3. 近距离的已知问题：摄像头离地约 10 cm，离人 1 m 时只拍到大腿以下，40 cm 时只拍到脚踝。
-   所以**最后一段靠超声波**（固件 40 cm 停车），视觉只负责远处的找人和对准；近处检测不到时巡检会盲走最多 6 步。
-   人偶矮，离 0.7 m 以外就能拍到全身，问题小一些。
-
-## 7. 还没做、需要识别侧决定的
-- 双画面界面：原图 / 增强图并排显示（控制台目前只显示原图 + 框）。如果需要，`Detector` 可以多给一个 `last_view`（增强后的画面），界面再接。
-- 装模糊膜后的对照实验（原图 vs 增强）。
-- 跟踪：现在巡检只取每帧置信度最高的框，没有跨帧关联。多个目标同时出现时可能跳。
+例：把 `cv` 分支的 `mannequin_114_input`（局部归一化 + 缩放 0.65 + 左右补 60、上下补 35）接进巡检：
+```json
+"mannequin-cv": {
+  "note": "cv 分支离线预设：114 号片段 40/40，其他片段 0~9/40，实车未验证",
+  "detector": {"kind": "yolo", "weights": "yolo26n.pt", "classes": [0], "label": "mannequin",
+               "imgsz": 320, "conf": 0.25,
+               "enhance": "search_car.enhance:mannequin_114_input",
+               "letterbox": {"scale": 0.65, "pad_x": 60, "pad_y": 35}},
+  "patrol": "mannequin"
+}
+```
+接口和组装代码：`detection.py`（`Detection` / `Detector` / `Enhancer`）、`vision.py`（`build_detector`、`EnhancedDetector`）、
+`targets.py`（读 targets.json）；测试 `tests/test_vision.py`。

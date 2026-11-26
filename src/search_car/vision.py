@@ -1,65 +1,58 @@
-"""检测接口与检测线程（运动控制这一侧的接入点）。
+"""检测器的构建与检测线程（巡检这一侧的接入点）。
 
-视觉算法由视觉同学负责；这里只定义运动控制需要的最小接口：
-给一帧 BGR 图像，返回若干 ``Detection``（归一化坐标）。替换检测器时只需实现 ``Detector``。
-``YoloPersonDetector`` 只是让巡检能先跑起来的基线：原图直接跑预训练 YOLO26n 的 person 类，
-没有增强、没有微调。
+接口在 ``detection.py``；目标、模型、增强都在 ``config/targets.json`` 里配，
+``build_detector`` 按配置组装。
+视觉同学换模型或加增强，只需要在配置里写 ``"包.模块:类名/函数名"``，不用改这里和巡检。
 """
 
 from __future__ import annotations
 
+import importlib
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
 
 from .camera import FrameHub
 from .compass import ViewSig
-from .patrol import Detection
+from .detection import Detection, Detector, Enhancer
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class Detector(Protocol):
-    name: str
+def _device() -> str:
+    try:
+        import torch
 
-    def detect(self, frame_bgr) -> list[Detection]: ...
-
-
-# 目标：COCO 预训练类别，或自己训练的单类模型（models/<名字>.pt，tools/train_target.py 生成）
-TARGETS = {
-    "person": {"weights": "yolo26n.pt", "classes": [0], "label": "person"},
-    "bottle": {"weights": "yolo26n.pt", "classes": [39], "label": "bottle"},
-    "oolong": {"weights": "oolong.pt", "classes": None, "label": "oolong"},
-}
+        return "mps" if torch.backends.mps.is_available() else "cpu"
+    except ImportError:  # pragma: no cover
+        return "cpu"
 
 
 class YoloDetector:
-    """YOLO 检测器。imgsz=640 会把 320×240 的画面放大再推理，小目标（远处的瓶子）检出率明显更高。"""
+    """Ultralytics YOLO。imgsz=640 会把 320×240 放大再推理，远处小目标检出率明显更高。
 
-    # conf 只是预筛：真正的门槛在巡检里（扫描 min_conf，锁定后 track_conf 更低）
-    def __init__(self, target: str = "person", conf: float = 0.2, imgsz: int = 640):
+    conf 只是预筛：真正的门槛在巡检里（扫描 min_conf，锁定后 track_conf 更低）。
+    """
+
+    def __init__(
+        self,
+        weights: str = "yolo26n.pt",
+        classes: list[int] | None = None,
+        label: str = "target",
+        conf: float = 0.2,
+        imgsz: int = 640,
+        device: str | None = None,
+    ):
         from ultralytics import YOLO
 
-        spec = TARGETS[target]
-        path = ROOT / "models" / spec["weights"]
+        path = ROOT / "models" / weights
         if not path.exists():
-            raise FileNotFoundError(f"{path.name} 不存在：先用 tools/train_target.py 训练 {target}")
+            raise FileNotFoundError(f"{path.name} 不存在：先用 tools/train_target.py 训练")
         self.model = YOLO(str(path))
-        self.conf, self.imgsz, self.classes, self.label = (
-            conf,
-            imgsz,
-            spec["classes"],
-            spec["label"],
-        )
-        self.name = f"{path.stem} · {self.label} @ {imgsz}"
-        try:
-            import torch
-
-            self.device = "mps" if torch.backends.mps.is_available() else "cpu"
-        except ImportError:  # pragma: no cover
-            self.device = "cpu"
+        self.classes, self.label, self.conf, self.imgsz = classes, label, conf, imgsz
+        self.device = device or _device()
+        self.name = f"{path.stem} · {label} @ {imgsz}"
 
     def detect(self, frame_bgr) -> list[Detection]:
         h, w = frame_bgr.shape[:2]
@@ -71,14 +64,68 @@ class YoloDetector:
             device=self.device,
             verbose=False,
         )[0]
+        return [
+            Detection(
+                (x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h, c, self.label
+            )
+            for (x0, y0, x1, y1), c in zip(res.boxes.xyxy.tolist(), res.boxes.conf.tolist())
+        ]
+
+
+class EnhancedDetector:
+    """先增强再检测，框坐标换回原图。
+
+    增强可以改变画面大小（例如缩放 + 补边）：letterbox = {scale, pad_x, pad_y} 表示
+    「增强图 = 原图缩放 scale 倍、左边补 pad_x、上边补 pad_y 像素」，据此把框映射回原图。
+    """
+
+    def __init__(self, inner: Detector, enhance: Enhancer, letterbox: dict | None = None):
+        self.inner, self.enhance = inner, enhance
+        lb = letterbox or {}
+        self.scale, self.pad_x, self.pad_y = (
+            lb.get("scale", 1.0),
+            lb.get("pad_x", 0.0),
+            lb.get("pad_y", 0.0),
+        )
+        self.name = f"{inner.name} + {getattr(enhance, '__name__', 'enhance')}"
+
+    def detect(self, frame_bgr) -> list[Detection]:
+        h0, w0 = frame_bgr.shape[:2]
+        img = self.enhance(frame_bgr)
+        h1, w1 = img.shape[:2]
+        s, px, py = self.scale, self.pad_x, self.pad_y
         out = []
-        for (x0, y0, x1, y1), c in zip(res.boxes.xyxy.tolist(), res.boxes.conf.tolist()):
-            cx, cy, bw, bh = (x0 + x1) / 2 / w, (y0 + y1) / 2 / h, (x1 - x0) / w, (y1 - y0) / h
-            out.append(Detection(cx, cy, bw, bh, c, self.label))
+        for d in self.inner.detect(img):
+            cx = (d.cx * w1 - px) / s / w0
+            cy = (d.cy * h1 - py) / s / h0
+            if 0.0 <= cx <= 1.0 and 0.0 <= cy <= 1.0:  # 落在补边里的框不是原图里的东西
+                out.append(Detection(cx, cy, d.w * w1 / s / w0, d.h * h1 / s / h0, d.conf, d.label))
         return out
 
 
-YoloPersonDetector = YoloDetector  # 兼容旧名字
+def _load(ref: str):
+    """ "包.模块:名字" → 对象。"""
+    module, _, attr = ref.partition(":")
+    if not attr:
+        raise ValueError(f"{ref!r} 应写成 '包.模块:名字'")
+    return getattr(importlib.import_module(module), attr)
+
+
+DETECTOR_KINDS: dict[str, Callable[..., Detector]] = {"yolo": YoloDetector}
+
+
+def build_detector(spec: dict) -> Detector:
+    """按 targets.json 里的 detector 配置组装检测器。
+
+    kind：内置名字（yolo）或 "包.模块:类名"；enhance：可选 "包.模块:函数"（BGR → BGR）；
+    letterbox：增强改变了画面大小时的映射参数；其余字段作为检测器构造参数。
+    """
+    spec = dict(spec)
+    kind = spec.pop("kind", "yolo")
+    enhance, letterbox = spec.pop("enhance", None), spec.pop("letterbox", None)
+    factory = DETECTOR_KINDS.get(kind) or _load(kind)
+    det = factory(**spec)
+    return EnhancedDetector(det, _load(enhance), letterbox) if enhance else det
 
 
 class MockDetector:

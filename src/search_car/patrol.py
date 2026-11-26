@@ -27,21 +27,10 @@ from typing import Protocol
 
 from .compass import Panorama, Strip, profile_of, small_of
 from .coverage import CoverageMap, wrap  # noqa: F401  wrap 供外部沿用 patrol.wrap
+from .detection import Detection  # noqa: F401  兼容旧的 patrol.Detection
 from .turnmodel import TurnModel
 
 SERVO_CENTER = 90
-
-
-@dataclass(frozen=True)
-class Detection:
-    """一个检测结果；坐标都已归一化到 0~1。"""
-
-    cx: float
-    cy: float
-    w: float
-    h: float
-    conf: float
-    label: str = "person"
 
 
 def viewpoints_around(center: int, lo: int = 35, hi: int = 145, step: int = 27) -> tuple[int, ...]:
@@ -1023,20 +1012,3 @@ class Patrol:
         self.events.append(f"{stamp} {msg}")
         del self.events[:-40]
         self._log(f"patrol: {msg}")
-
-
-# 不同目标的靠近参数（在 PatrolConfig 默认值之上覆盖；标定文件 config/patrol.json 再覆盖它）
-TARGET_PROFILES: dict[str, dict] = {
-    "person": {},
-    # 瓶子：细长、窄，超声波可能测不到 → 用框高判断远近，并加视觉到达（框高占画面 85%，约 25~30 cm）
-    "bottle": {
-        "size_metric": "h",
-        "far_size": 0.3,
-        "close_size": 0.6,
-        "arrive_cm": 20,
-        "arrive_box_h": 0.85,
-        "approach_ms": (600, 400, 250),
-        "min_conf": 0.35,
-    },
-}
-TARGET_PROFILES["oolong"] = dict(TARGET_PROFILES["bottle"])

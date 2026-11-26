@@ -1,0 +1,30 @@
+{
+  "person": {
+    "note": "COCO 预训练 person 类；靠近按框宽判断远近，固件超声波在 40 cm 停车",
+    "detector": {"kind": "yolo", "weights": "yolo26n.pt", "classes": [0], "label": "person"},
+    "patrol": {}
+  },
+  "mannequin": {
+    "note": "木质人偶（最终演示目标）。先试 COCO person 类；检不出就用 tools/train_target.py 训练 models/mannequin.pt，把 weights 换掉、删掉 classes",
+    "detector": {"kind": "yolo", "weights": "yolo26n.pt", "classes": [0], "label": "mannequin"},
+    "patrol": {"arrive_cm": 40}
+  },
+  "bottle": {
+    "note": "COCO 预训练 bottle 类。细长，超声波可能测不到：按框高判断远近，框高占画面 85% 视觉到达（约 25~30 cm）。2026-11-26 真车 3/3 到达",
+    "detector": {"kind": "yolo", "weights": "yolo26n.pt", "classes": [39], "label": "bottle"},
+    "patrol": {
+      "size_metric": "h",
+      "far_size": 0.3,
+      "close_size": 0.6,
+      "arrive_cm": 20,
+      "arrive_box_h": 0.85,
+      "approach_ms": [600, 400, 250],
+      "min_conf": 0.35
+    }
+  },
+  "oolong": {
+    "note": "自训练单类模型 models/oolong.pt（tools/train_target.py），靠近参数同瓶子",
+    "detector": {"kind": "yolo", "weights": "oolong.pt", "label": "oolong"},
+    "patrol": "bottle"
+  }
+}

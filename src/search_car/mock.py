@@ -14,8 +14,8 @@ import threading
 import time
 
 from .camera import FrameHub
+from .detection import Detection
 from .link import SERVO_CENTER
-from .patrol import Detection
 from .protocol import Motion
 
 HFOV = 62.0  # 度，示意

@@ -23,7 +23,7 @@ from .calibrate import Calibrator
 from .camera import FLIPS, FrameHub, MjpegReader, Recorder, save_snapshot
 from .link import MotionController, WsLink
 from .mock import MockCamera, MockLink, MockWorld
-from .patrol import TARGET_PROFILES, Patrol, PatrolConfig, viewpoints_around
+from .patrol import Patrol, PatrolConfig, viewpoints_around
 from .protocol import (
     CAMERA_IP,
     Light,
@@ -35,7 +35,8 @@ from .protocol import (
     encode_watchdog,
 )
 from .runlog import RunLogger
-from .vision import DetectionWorker, MockDetector, YoloDetector
+from .targets import get_target, load_targets
+from .vision import DetectionWorker, MockDetector, build_detector
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIR = ROOT / "web"
@@ -92,8 +93,8 @@ def load_camera_flip(path: Path = ROOT / "config" / "camera.json") -> str:
 def load_patrol_config(
     target: str = "person", path: Path | None = ROOT / "config" / "patrol.json"
 ) -> PatrolConfig:
-    """默认值 → 目标参数（TARGET_PROFILES）→ 标定结果（tools/calibrate_camera.py 写入）。"""
-    cfg = PatrolConfig(**TARGET_PROFILES.get(target, {}))
+    """默认值 → 目标的靠近参数（config/targets.json）→ 标定结果（config/patrol.json）。"""
+    cfg = PatrolConfig(**get_target(target).patrol)
     data = {}
     if path is not None and path.exists():
         data = json.loads(path.read_text())
@@ -186,7 +187,7 @@ class App:
             if self.detector_kind == "mock":
                 make = lambda: MockDetector(self.world)  # noqa: E731
             else:
-                make = lambda: YoloDetector(target)  # noqa: E731
+                make = lambda: build_detector(get_target(target).detector)  # noqa: E731
             self.worker = DetectionWorker(self.hub, make, self.patrol.on_frame)
         self._halt = threading.Event()
         self.started = time.time()
@@ -619,9 +620,9 @@ def main() -> None:
     ap.add_argument("--sound", action="store_true", help="打开蜂鸣器声音（默认静音，只亮灯）")
     ap.add_argument(
         "--target",
-        choices=["person", "bottle", "oolong"],
+        choices=sorted(load_targets()),
         default="person",
-        help="找什么：person / bottle（COCO 预训练）/ oolong（自训练模型 models/oolong.pt）",
+        help="找什么（config/targets.json 里定义：模型、类别、增强、靠近参数）",
     )
     ap.add_argument(
         "--detector",
