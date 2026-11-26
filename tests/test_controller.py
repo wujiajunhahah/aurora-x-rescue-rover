@@ -175,6 +175,7 @@ def test_auto_calibration_on_simulator_measures_true_values():
     r = app.calib["result"]
     assert app.calib["state"] == "done", app.calib
     assert abs(r["hfov_deg"] - 62) < 6
+    assert "servo_center" not in r  # 前进测车头方向默认不做，舵机中心手动设
     assert abs(r["rotate_deg_per_s"] - 70 * 1.12) < 10
     assert r["pan_sign"] == 1 and r["rotate_sign"] == 1
     assert app.patrol_cfg.hfov_deg == r["hfov_deg"]  # 立即生效
@@ -204,3 +205,64 @@ def test_backup_stop_never_cuts_a_late_pulse_short():
     clock.advance(0.11)
     ctl.step()
     assert link.sent[-1] == "$7,0,0,0#"
+
+
+def test_calibration_blocks_patrol_when_wheels_are_lifted(monkeypatch):
+    """轮子架空（模拟器里车身不转）：标定发现车没动，不能开始巡检，原因要能在界面上看到。"""
+    pytest.importorskip("cv2")
+    import search_car.mock as mock
+    from search_car.server import App
+
+    monkeypatch.setattr(mock, "ROTATE_DEG_PER_S", 0.0)
+    app = App("192.168.4.1", mock=True, detector="none")
+    app.start()
+    try:
+        app.calib["then_patrol"] = True  # 模拟「点 Start 触发的标定」
+        app._run_calibration()
+    finally:
+        app.close()
+    assert app.calib.get("blocked") and app.calib["state"] == "never"
+    assert "did not turn" in app.calib["error"]
+    assert not app.patrol.active
+
+
+def test_slow_network_does_not_block_status_or_busy():
+    """WiFi 卡住（每条指令 0.5 s）时，网页刷新状态、巡检查询 busy 不能被堵住。"""
+    import threading
+    import time
+
+    class HangingLink(FakeLink):
+        def send(self, text):
+            time.sleep(0.5)
+            return super().send(text)
+
+    ctl = MotionController(HangingLink(), firmware_config=("$W600#", "$U15#", "$S0#"))
+    worker = threading.Thread(target=ctl.step)  # 这一轮要连发 3 条配置，约 1.5 s
+    worker.start()
+    time.sleep(0.1)
+    t0 = time.monotonic()
+    ctl.snapshot()
+    _ = ctl.busy
+    ctl.set_servo(100)
+    elapsed = time.monotonic() - t0
+    worker.join()
+    assert elapsed < 0.05, f"状态查询被网络发送堵了 {elapsed:.2f} s"
+
+
+def test_calibration_finds_offset_servo_center():
+    """舵机装偏了：摄像头正对车头时舵机其实是 65°，配置还是 90°。前进测扩展焦点要把中心找回来。"""
+    pytest.importorskip("cv2")
+    from search_car.server import App
+
+    app = App("192.168.4.1", mock=True, detector="none")
+    app.world.servo_center = 65
+    app.calib_heading = True  # 默认关闭，这里专门测它
+    app.start()
+    try:
+        app._run_calibration()
+    finally:
+        app.close()
+    found = app.calib["result"].get("servo_center")
+    assert found is not None and abs(found - 65) <= 4, app.calib
+    assert app.patrol_cfg.servo_center == found  # 立即生效，扫描视点也跟着重排
+    assert found in app.patrol_cfg.viewpoints

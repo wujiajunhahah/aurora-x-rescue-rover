@@ -41,12 +41,14 @@
     }
     down(e) {
       if (this.id !== null) return;
-      this.id = e.pointerId; this.el.setPointerCapture(e.pointerId); this.el.classList.add('drag'); this.move(e);
+      // 浮动摇杆：手指按下的位置就是摇杆中心（按偏了也不会一上来就被当成横移）
+      this.id = e.pointerId; this.origin = { x: e.clientX, y: e.clientY };
+      this.el.setPointerCapture(e.pointerId); this.el.classList.add('drag'); this.move(e);
     }
     move(e) {
       if (e.pointerId !== this.id) return;
       const r = this.el.getBoundingClientRect(), R = r.width / 2, lim = R * 0.62;
-      let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+      let dx = e.clientX - this.origin.x, dy = e.clientY - this.origin.y;
       const d = Math.hypot(dx, dy);
       if (d > lim) { dx *= lim / d; dy *= lim / d; }
       this.knob.style.transform = `translate(${dx}px,${dy}px)`;
@@ -62,10 +64,18 @@
 
   // ---------- 运动意图：把摇杆 / 键盘合成为唯一的离散动作 ----------
   const intent = { move: null, turn: null, keys: null, last: null };
+  // 方向带粘性：手指刚按下、还没推到位时位置常是斜的，不能一闪而过地发出横移
+  const AXES = { forward: [0, -1], backward: [0, 1], right: [1, 0], left: [-1, 0] };
+  const ENTER = { forward: 40, backward: 40, right: 25, left: 25 }, KEEP = 60;
+  let lastMove = null;
   const moveDir = (v) => {
-    if (Math.hypot(v.x, v.y) < DEAD) return null;
-    if (Math.abs(v.y) >= Math.abs(v.x)) return { m: v.y < 0 ? 'forward' : 'backward', s: Math.abs(v.y) };
-    return { m: v.x > 0 ? 'right' : 'left', s: Math.abs(v.x) };
+    const r = Math.hypot(v.x, v.y);
+    if (r < DEAD) return (lastMove = null);
+    const off = (m) => Math.acos(Math.max(-1, Math.min(1, (v.x * AXES[m][0] + v.y * AXES[m][1]) / r))) * 180 / Math.PI;
+    if (lastMove && off(lastMove) <= KEEP) return { m: lastMove, s: r };
+    const m = Object.keys(AXES).find((k) => off(k) <= ENTER[k]) || null;
+    lastMove = m;
+    return m ? { m, s: r } : null;
   };
   const turnDir = (v) => (Math.abs(v.x) < DEAD ? null : { m: v.x > 0 ? 'rotate_right' : 'rotate_left', s: Math.abs(v.x) });
   const stickMove = new Stick($('#stickMove'), (v) => { intent.move = moveDir(v); paintArrows(); });
@@ -139,7 +149,7 @@
   $('#estop').addEventListener('click', toggleEstop);
 
   // ---------- 摄像头舵机 ----------
-  let angle = 90, servoTimer = 0, servoDirty = false;
+  let angle = 90, servoTimer = 0, servoDirty = false, servoCenter = 90;  // 中心以服务端配置为准
   const dirSign = () => (settings.invert ? -1 : 1);
   function paintServo() {
     const pct = ((angle - SERVO_MIN) / (SERVO_MAX - SERVO_MIN)) * 100;
@@ -147,7 +157,7 @@
     $('#camTrack .thumb').style.left = pct + '%';
     $('#camAngle').textContent = angle + '°';
     $('#servoVal').textContent = angle + '°';
-    const phi = ((angle - 90) / 55) * (80 * Math.PI / 180);
+    const phi = Math.max(-1, Math.min(1, (angle - servoCenter) / 55)) * (80 * Math.PI / 180);
     const nx = 60 + 40 * Math.sin(phi), ny = 62 - 40 * Math.cos(phi);
     $('#gNeedle').setAttribute('x2', nx.toFixed(1)); $('#gNeedle').setAttribute('y2', ny.toFixed(1));
     const ax = 60 + 45 * Math.sin(phi), ay = 62 - 45 * Math.cos(phi);
@@ -160,7 +170,11 @@
   const stepServo = (d) => setAngle(angle + d * dirSign());
   $('#camUp').onclick = () => stepServo(+5);
   $('#camDown').onclick = () => stepServo(-5);
-  $('#camCenter').onclick = () => { setAngle(90); buzz(15); };
+  $('#camCenter').onclick = () => { setAngle(servoCenter); buzz(15); };
+  $('#camSetCenter').onclick = async () => {
+    const r = await post('/api/servo_center', { angle });
+    if (r && r.ok) { servoCenter = r.servo_center; banner(`Camera center set to ${servoCenter}°`, 'info', 2500); buzz(20); }
+  };
   const track = $('#camTrack');
   const fromTrack = (e) => { const r = track.getBoundingClientRect(); setAngle(SERVO_MIN + clamp((e.clientX - r.left) / r.width, 0, 1) * (SERVO_MAX - SERVO_MIN)); };
   track.addEventListener('pointerdown', (e) => { track.setPointerCapture(e.pointerId); fromTrack(e); });
@@ -230,8 +244,8 @@
       ['Commands', L.ok ? 'ok' : L.ok === false ? 'bad' : 'wait', L.ok ? `${L.latency_ms} ms` : (L.error || 'not sent yet')],
       ['Firmware', s.config_ok ? 'ok' : s.config_ok === false ? 'bad' : 'wait', s.config_ok ? 'watchdog, e-stop, mute set' : s.config_ok === false ? 'config not delivered' : 'waiting'],
       ['Detector', D.state === 'ready' ? 'ok' : D.state === 'failed' ? 'bad' : 'wait', D.state === 'ready' ? D.name : (D.error || D.state)],
-      ['Calibration', C.state === 'done' ? 'ok' : C.state === 'running' ? 'wait' : C.state === 'never' ? 'wait' : 'bad',
-        C.state === 'running' ? `measuring ${C.step}…` : C.state === 'never' ? 'runs on first Start' : C.state === 'done' ? 'measured this session' : (C.error || C.state)],
+      ['Calibration', C.state === 'done' ? 'ok' : C.state === 'running' ? 'wait' : C.state === 'never' && !C.blocked ? 'wait' : 'bad',
+        C.state === 'running' ? `measuring ${C.step}…` : C.blocked ? `car did not move: put the wheels down, check battery` : C.state === 'never' ? 'runs on first Start' : C.state === 'done' ? 'measured this session' : (C.error || C.state)],
     ];
     $('#preList').innerHTML = rows.map(([k, st, v]) => `<li class="${st}"><b>${k}</b><i title="${String(v).replace(/"/g, '&quot;')}">${v}</i></li>`).join('');
     const ready = rows.slice(0, 5).every((r) => r[1] === 'ok');
@@ -269,7 +283,7 @@
       el.classList.toggle('done', ci > i && ci >= 0);
     });
     const idle = P.phase === 'IDLE';
-    $('#autoMsg').textContent = calibrating ? `Calibrating ${C.step} before the patrol…` : idle ? 'Ready. The car scans with the camera, then turns 120° and scans again.' : P.message;
+    $('#autoMsg').textContent = calibrating ? `Calibrating ${C.step} before the patrol…` : idle && C && C.blocked ? 'Not started: the car did not move during calibration. Put the wheels on the floor, check the battery, then Start again.' : idle ? 'Ready. The car scans with the camera, then turns 120° and scans again.' : P.message;
     $('#aElapsed').textContent = idle ? '–' : P.elapsed + ' s';
     $('#aSector').textContent = idle ? '–' : `${P.sector + 1} · view ${Math.min(P.viewpoint + 1, P.viewpoints)}/${P.viewpoints}`;
     const covered = P.coverage.filter((x) => x < 0.2).length / P.coverage.length;
@@ -281,7 +295,7 @@
       const seen = 1 - P.coverage[i];
       el.setAttribute('fill', idle ? 'rgba(255,255,255,.08)' : `rgba(61,220,151,${(0.1 + 0.75 * seen).toFixed(2)})`);
     });
-    const hd = P.heading_est, view = hd + (P.servo - 90);
+    const hd = P.heading_est, view = hd + (P.servo - servoCenter);
     $('#carIcon').setAttribute('transform', `rotate(${hd} 60 60)`);
     $('#camWedge').setAttribute('d', `M60 60 L${polar(view - 27, 56)} A56 56 0 0 1 ${polar(view + 27, 56)} Z`);
     const t = $('#tgtDot');
@@ -344,6 +358,7 @@
       $('#novideoWhy').textContent = s.mock ? 'Starting the simulator…'
         : `Can't reach the camera at ${s.camera_ip}. Join Yahboom_ESP32_WIFI and turn off the proxy's TUN mode.` + (S.error ? ' (' + S.error + ')' : '');
     }
+    if (s.patrol_config && s.patrol_config.servo_center) servoCenter = s.patrol_config.servo_center;
     $('#chipMock').hidden = !s.mock;
     $('#camInfo').textContent = `Camera ${s.camera_ip} · ${s.mock ? 'simulator' : 'real car'} · uptime ${s.uptime}s`;
     $('#kLat').textContent = L.latency_ms != null ? L.latency_ms + ' ms' : '–';

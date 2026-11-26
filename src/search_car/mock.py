@@ -29,6 +29,7 @@ class MockWorld:
         self.x, self.z = 0.0, 0.0
         self.motion = Motion.STOP
         self.servo = SERVO_CENTER
+        self.servo_center = SERVO_CENTER  # 摄像头真正正对车头的舵机角度（可模拟舵机装偏）
         self.target = (-1.2, 0.9)  # 人的位置（米），开局在左后方，必须扫描才能看到
         self.pulse_until = 0.0
         self.rng = random.Random(7)
@@ -104,7 +105,7 @@ class MockWorld:
         dx, dz = self.target[0] - self.x, self.target[1] - self.z
         dist = math.hypot(dx, dz)
         ang = math.degrees(math.atan2(dx, -dz))
-        view = self.yaw + (self.servo - SERVO_CENTER)  # 示意：把舵机当作水平转动
+        view = self.yaw + (self.servo - self.servo_center)  # 示意：把舵机当作水平转动
         return (ang - view + 180) % 360 - 180, dist
 
     def person_box(self) -> tuple[float, float, float, float] | None:
@@ -171,6 +172,9 @@ class MockLink:
         return True
 
 
+WALL_R = 2.5  # 模拟场地四周墙面的半径（米）
+
+
 class MockCamera(threading.Thread):
     def __init__(self, hub: FrameHub, world: MockWorld, fps: float = 8.0):
         super().__init__(name="mock-camera", daemon=True)
@@ -207,14 +211,21 @@ class MockCamera(threading.Thread):
                 depth = k * 0.25 - travel % 0.25 + 0.05
                 y = int(h / 2 + (h / 2) * min(1.0, 0.12 / depth))
                 cv2.line(img, (0, y), (w - 1, y), (105, 105, 110), 3)
-            # 墙面上不规则的竖向色块（门、柜子、海报）：随朝向横向滚动，也让标定工具能测出画面平移
+            # 墙上不规则的色块（门、柜子、海报），立在半径 WALL_R 的一圈墙上：
+            # 转向时横向滚动（标定能测平移），前进时按距离放大散开（标定能测扩展焦点）
             with self.world.lock:
-                view = self.world.yaw + (self.world.servo - SERVO_CENTER)
+                view = self.world.yaw + (self.world.servo - self.world.servo_center)
+                cx, cz = self.world.x, self.world.z
             for ang, width, top, shade in self.wall:
-                x0 = w / 2 + (((ang - view + 180) % 360 - 180) / HFOV) * w
-                x1 = x0 + width / HFOV * w
+                px, pz = WALL_R * math.sin(math.radians(ang)), -WALL_R * math.cos(math.radians(ang))
+                dist = max(0.3, math.hypot(px - cx, pz - cz))
+                bearing = math.degrees(math.atan2(px - cx, -(pz - cz)))
+                k = WALL_R / dist  # 越近越大
+                x0 = w / 2 + (((bearing - view + 180) % 360 - 180) / HFOV) * w
+                x1 = x0 + width * k / HFOV * w
+                y0, y1 = h / 2 - (h / 2 - top * h) * k, h / 2 + 0.08 * h * k
                 if x1 > 0 and x0 < w:
-                    cv2.rectangle(img, (int(x0), int(top * h)), (int(x1), h // 2), shade, -1)
+                    cv2.rectangle(img, (int(x0), int(y0)), (int(x1), int(y1)), shade, -1)
             box = self.world.person_box()
             if box is not None:
                 bcx, bcy, bw, bh = box

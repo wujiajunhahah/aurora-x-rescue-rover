@@ -8,7 +8,8 @@ import random
 
 import pytest
 
-from search_car.patrol import Detection, Patrol, PatrolConfig, wrap
+from search_car.compass import ViewSig
+from search_car.patrol import Detection, Patrol, PatrolConfig, viewpoints_around, wrap
 
 SPEED = 0.16  # 前进速度 m/s（示意）
 FRONT = 0.135  # 超声波到人体表面的偏移：车头探出 + 人体半径（米）
@@ -28,7 +29,14 @@ class Sim:
         p_center=0.75,
         rot_flip=1,
         pan_flip=1,
+        servo_center=90,
+        coast_deg=0.0,
     ):
+        self.coast_deg = coast_deg  # 每次转动脉冲额外滑行的角度（麦轮惯性，和脉冲时长无关）
+        # 四周墙面的一圈纹理（每 0.5° 一个样本）：视觉罗盘靠它测实际转角
+        raw = [rng.random() for _ in range(720)]
+        self.pano = [sum(raw[(i + k) % 720] for k in range(-3, 4)) / 7 for i in range(720)]
+        self.servo_center = servo_center  # 摄像头真正正对车头时的舵机角度
         self.cfg, self.rng, self.rot_flip = cfg, rng, rot_flip  # rot_flip=-1：左右转接反了
         self.true_pan = cfg.pan_sign * pan_flip  # pan_flip=-1：配置里的舵机方向标反了
         self.t = 0.0
@@ -58,7 +66,8 @@ class Sim:
         noise = self.rng.uniform(0.95, 1.05)  # 每次脉冲的随机误差
         t0 = self.t + 0.03
         w = self.rot_flip * direction * self.true_rate * noise
-        self.segments.append((t0, t0 + ms / 1000, "rot", w))
+        t1 = t0 + ms / 1000 + self.coast_deg / self.true_rate  # 滑行：多转一小段时间
+        self.segments.append((t0, t1, "rot", w))
         return True
 
     def forward(self, ms):
@@ -122,7 +131,7 @@ class Sim:
     def _detect(self, t):
         dets = []
         if self.target is not None:
-            view = self._yaw_at(t) + self.true_pan * (self._servo_at(t) - 90)
+            view = self._yaw_at(t) + self.true_pan * (self._servo_at(t) - self.servo_center)
             rel = wrap(self.target - view)
             if abs(rel) < self.true_hfov / 2:
                 p = self.p_center if abs(rel) < 0.4 * self.true_hfov else 0.45 * self.p_center
@@ -140,9 +149,20 @@ class Sim:
         return dets
 
     def _sig(self, t):
-        """画面签名：车动了就变（位置、朝向），静止时只有很小的噪声。"""
+        """画面签名：缩略图（车动了就变）+ 亮度剖面（按真实视线方向从全景纹理里取 64 列）。"""
         n = lambda: self.rng.gauss(0, 0.002)  # noqa: E731
-        return [self._dist_at(t) + n(), self._yaw_at(t) / 100 + n()]
+        small = (self._dist_at(t) + n(), self._yaw_at(t) / 100 + n())
+        view = self._yaw_at(t) + self.true_pan * (self._servo_at(t) - self.servo_center)
+        cols, dpc, prof = 64, self.true_hfov / 64, []
+        for c in range(cols):
+            x = ((view - self.true_hfov / 2 + (c + 0.5) * dpc) % 360) * 2
+            i, f = int(x), x - int(x)
+            prof.append(
+                self.pano[i % 720] * (1 - f)
+                + self.pano[(i + 1) % 720] * f
+                + self.rng.gauss(0, 0.01)
+            )
+        return ViewSig(small, tuple(prof))
 
     def moving(self, t):
         return any(t0 <= t <= t1 for t0, t1, _, _ in self.segments)
@@ -270,7 +290,8 @@ def test_single_sector_covers_about_150_degrees(viewpoints):
     for vp in viewpoints:
         patrol.s.servo = vp
         patrol._mark_seen(2)
-    seen = sum(1 for x in patrol.p if x < 0.2) * 360 / cfg.bins
+    patrol._flush_marks()  # 覆盖先暂存，扇区收尾时才记
+    seen = patrol.coverage.seen_deg()
     assert 135 <= seen <= 165
 
 
@@ -378,13 +399,13 @@ def test_flickering_detector_still_confirms():
 
 
 def test_uncalibrated_car_still_faces_target():
-    """真车上什么都没标定对：转向接反、舵机方向标反、实际转速是配置的 2 倍。
+    """真车上转向接反、实际转速是配置的 2 倍：发现目标后的转向自检要纠正过来，仍要对准。
 
-    对准只靠画面偏移，仍要成功。
+    舵机方向（pan_sign）由标定第一步测出（真车上稳定），这里不再翻转。
     """
     n, locked = 150, 0
     for seed in range(n):
-        patrol, sim = run(seed, rot_flip=-1, pan_flip=-1, rate_err=1.0)
+        patrol, sim = run(seed, rot_flip=-1, rate_err=1.0)
         if patrol.s.result == "LOCKED":
             locked += 1
             assert sim.facing_error() <= 15
@@ -396,7 +417,7 @@ def test_target_seen_mid_turn_stops_the_turn():
     """目标在车身大步转向途中进入画面：立即刹车、舵机转过去确认，而不是把 120° 转完。"""
     n, interrupted, locked, overrun = 60, 0, 0, []
     for seed in range(n):
-        cfg = PatrolConfig(approach=False)
+        cfg = PatrolConfig(approach=False, rotate_deg_per_s=70)  # 转得慢，途中才来得及看到
         sim = Sim(cfg, random.Random(seed))
         sim.target = wrap(sim.yaw + 150)  # 第一个扇区（约 ±87°）看不到，第一次转身途中才进入画面
         patrol = Patrol(sim, cfg)
@@ -430,3 +451,169 @@ def test_keep_searching_never_gives_up():
     assert sum("searching again" in e for e in patrol.events) >= 2
     patrol.stop("Stopped by user", by_user=True)
     assert patrol.s.result == "ABORTED"
+
+
+def test_patrol_stops_when_car_does_not_turn():
+    """轮子架空 / 没电 / 指令没到：转身指令发了车却没转。画面验证发现后停止巡检并说明原因。"""
+    for seed in range(20):
+        cfg = PatrolConfig(approach=False, keep_searching=True, compass=True)
+        sim = Sim(cfg, random.Random(seed), target=False)
+        sim.rotate = lambda direction, ms: True  # 指令「成功」，车没动
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0)
+        loop(sim, patrol, 120.0)
+        assert patrol.s.result == "ABORTED", patrol.events[-3:]
+        assert "not turning" in patrol.s.message
+        assert sim.t < 60, "两三次转身之内就该发现"
+
+
+def test_turn_check_does_not_fire_when_car_turns():
+    """正常转动时转身验证不能误报（持续搜索 2 分钟，不应该被叫停）。"""
+    for seed in range(20):
+        cfg = PatrolConfig(approach=False, keep_searching=True)
+        patrol, sim = run(seed, target=False, cfg=cfg, limit=120)
+        assert patrol.active, patrol.events[-3:]
+        assert not any("did not seem to turn" in e for e in patrol.events)
+
+
+def test_turn_chunks_wait_for_the_previous_pulse():
+    """真车上脉冲走 WiFi 会晚到：下一段转动必须等上一段真正做完再发，不能重叠。"""
+    sent = []
+
+    class SlowActuator:
+        busy_until = 0.0
+
+        def __init__(self):
+            self.now = 0.0
+
+        def busy(self):
+            return self.now < self.busy_until
+
+        def rotate(self, direction, ms):
+            sent.append((self.now, ms))
+            self.busy_until = self.now + 0.15 + ms / 1000  # 晚 150 ms 才开始
+            return True
+
+        def set_servo(self, angle):
+            pass
+
+        def stop(self):
+            self.busy_until = 0.0
+
+        def forward(self, ms):
+            return True
+
+        def signal(self, pattern):
+            pass
+
+        def arm_arrival(self, cm):
+            pass
+
+    act = SlowActuator()
+    patrol = Patrol(act, PatrolConfig(rotate_deg_per_s=70))
+    patrol.start(0.0)
+    patrol.s.phase = "TURN"
+    patrol._start_rotation(0.0, 120.0)  # 70°/s → 1714 ms，拆成 800 + 800 + 114
+    t = 0.0
+    while patrol._rot is not None and t < 5:
+        t += 0.01
+        act.now = t
+        patrol.step(t)
+    starts = [s for s, _ in sent]
+    for (t0, ms), t1 in zip(sent, starts[1:]):
+        assert t1 >= t0 + 0.15 + ms / 1000, "下一段在上一段做完之前就发了"
+    assert [ms for _, ms in sent] == [800, 800, 114]
+
+
+def test_offset_servo_center_still_faces_target():
+    """舵机装偏了（摄像头正对车头时舵机是 65° 而不是 90°）。
+
+    配置好 servo_center 后照样把车头对准目标。
+    """
+    n, errs = 100, []
+    for seed in range(n):
+        cfg = PatrolConfig(approach=False, servo_center=65, viewpoints=viewpoints_around(65))
+        sim = Sim(cfg, random.Random(seed), servo_center=65)
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0)
+        loop(sim, patrol, 150.0)
+        if patrol.s.result == "LOCKED":
+            errs.append(sim.facing_error())
+    errs.sort()
+    p90 = errs[int(0.9 * len(errs))]
+    print(f"\noffset center: locked {len(errs)}/{n}, facing error p90 {p90:.1f} deg")
+    assert len(errs) / n >= 0.95
+    assert p90 <= 12
+
+
+def test_fast_car_with_coasting_still_faces_target():
+    """真车实测：实际转速约是配置的 3 倍，短脉冲还会额外滑行。
+
+    对准时每转一次就更新转动模型（转速 + 滑行量），按控制台配置（持续搜索）照样对准。
+    """
+    n, locked, rates = 120, 0, []
+    for seed in range(n):
+        cfg = PatrolConfig(approach=False, keep_searching=True, rotate_deg_per_s=70)
+        sim = Sim(cfg, random.Random(seed), rate_err=2.0)
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0)
+        loop(sim, patrol, 150.0)
+        if patrol.s.result == "LOCKED":
+            locked += 1
+            rates.append(patrol.turn.rate)
+            assert sim.facing_error() <= 15
+    rates.sort()
+    median = rates[len(rates) // 2]
+    print(f"\nfast car: locked {locked}/{n}, learned rate median {median:.0f} (true 210)")
+    assert locked / n >= 0.95
+    assert 170 <= median <= 250
+
+
+def test_coasting_car_does_not_lose_target_while_aligning():
+    """短脉冲额外滑行 8°：对准的允许误差随最小一步放大，不应来回过冲把目标转丢。"""
+    lost = locked = 0
+    for seed in range(120):
+        cfg = PatrolConfig(approach=False, keep_searching=True, rotate_deg_per_s=70)
+        sim2 = Sim(cfg, random.Random(seed), rate_err=2.0, coast_deg=8.0)
+        p2 = Patrol(sim2, cfg)
+        p2.start(0.0)
+        loop(sim2, p2, 150.0)
+        locked += p2.s.result == "LOCKED"
+        lost += sum("lost while aligning" in e for e in p2.events)
+    print(f"\ncoasting car: locked {locked}/120, lost while aligning {lost} times")
+    assert locked >= 114
+    assert lost <= 60
+
+
+@pytest.mark.parametrize("rate_err", [-0.5, 0.0, 2.0])
+def test_sweep_really_covers_full_circle_and_heading_stays_true(rate_err):
+    """没有目标时：宣布「扫完一圈」时真实视野确实覆盖了 360°，车头朝向估计最终收敛到真实朝向。
+
+    转速比标定慢一半 / 准 / 快 3 倍都要成立（罗盘每次转身后校正朝向和转动模型）。
+    罗盘在真车上默认关闭（D-019），这里打开它测罗盘本身。
+    """
+    cfg = PatrolConfig(approach=False, compass=True, rotate_deg_per_s=70)
+    for seed in range(6):
+        sim = Sim(cfg, random.Random(seed), target=False, rate_err=rate_err)
+        yaw0 = sim.yaw
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0)
+        seen, errs, last_rot = [False] * 72, [], None  # 真实世界每 5° 一格
+        while sim.t < 200 and patrol.active:
+            for arrival, dets, sig in sim.frames():
+                patrol.on_frame(arrival, dets, sig)
+            patrol.step(sim.t)
+            if patrol.s.phase == "SCAN" and not sim.moving(sim.t) and sim.t >= patrol.s.ready_at:
+                view = sim._yaw_at(sim.t) + sim.true_pan * (sim._servo_at(sim.t) - 90)
+                for k in range(-4, 5):  # 视野中间 ±20°
+                    seen[int(((view + 5 * k) % 360) // 5)] = True
+            rot = patrol._rot
+            if rot is not None and rot.kind == "rotate" and id(rot) != last_rot:
+                # 每次转身刚开始（车还没动）：罗盘刚确认过的朝向 vs 真实朝向
+                last_rot = id(rot)
+                errs.append(abs(wrap(rot.heading0 - (sim._yaw_at(sim.t) - yaw0))))
+            sim.t += 0.05
+        assert patrol.s.result == "NOT_FOUND", (rate_err, seed, patrol.events[-3:])
+        assert sum(seen) >= 68, f"rate x{1 + rate_err}: only {sum(seen) * 5} deg really seen"
+        late = sorted(errs[-len(errs) // 3 :])  # 朝向可能先偏、被罗盘重新对齐后要收敛到真值
+        assert late[len(late) // 2] <= 8, f"final heading error {late[len(late) // 2]:.0f} deg"

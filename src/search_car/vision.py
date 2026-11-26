@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .camera import FrameHub
+from .compass import ViewSig
 from .patrol import Detection
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,6 +93,22 @@ class MockDetector:
         return self.world.detect()
 
 
+def view_signature(frame_bgr, cols: int = 64) -> ViewSig:
+    """一帧的签名：16×12 灰度缩略图（判断车有没有动）+ 亮度剖面（视觉罗盘用）。
+
+    剖面只取画面 30%~60% 高度这一带（地平线附近的墙面、家具）：
+    天花板常常一片白，近处地面在车转动时视差大，都不适合比对朝向。
+    """
+    import cv2
+
+    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    h = gray.shape[0]
+    small = cv2.resize(gray, (16, 12), interpolation=cv2.INTER_AREA) / 255.0
+    band = gray[int(0.3 * h) : int(0.6 * h)]
+    profile = cv2.resize(band, (cols, 1), interpolation=cv2.INTER_AREA).ravel() / 255.0
+    return ViewSig(tuple(float(x) for x in small.ravel()), tuple(float(x) for x in profile))
+
+
 class DetectionWorker(threading.Thread):
     """只处理最新一帧：检测慢于出帧时自动丢帧，不积压。结果带上该帧到达电脑的时间。"""
 
@@ -137,11 +154,7 @@ class DetectionWorker(threading.Thread):
                 else (time.monotonic() - t0) * 1000
             )
             self.last, self.processed = dets, self.processed + 1
-            # 画面签名：16×12 灰度缩略图，巡检用它判断「前进之后车有没有动」
-            small = cv2.resize(
-                cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (16, 12), interpolation=cv2.INTER_AREA
-            )
-            self.on_result(t_frame, dets, (small.astype("float32") / 255.0).ravel().tolist())
+            self.on_result(t_frame, dets, view_signature(frame))
 
     def close(self) -> None:
         self._halt.set()

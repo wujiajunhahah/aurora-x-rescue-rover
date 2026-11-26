@@ -14,15 +14,16 @@ import json
 import socket
 import threading
 import time
+from dataclasses import asdict
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .calibrate import CalibrationError, Calibrator
+from .calibrate import Calibrator
 from .camera import FLIPS, FrameHub, MjpegReader, Recorder, save_snapshot
 from .link import MotionController, WsLink
 from .mock import MockCamera, MockLink, MockWorld
-from .patrol import TARGET_PROFILES, Patrol, PatrolConfig
+from .patrol import TARGET_PROFILES, Patrol, PatrolConfig, viewpoints_around
 from .protocol import (
     CAMERA_IP,
     Light,
@@ -33,6 +34,7 @@ from .protocol import (
     encode_sound,
     encode_watchdog,
 )
+from .runlog import RunLogger
 from .vision import DetectionWorker, MockDetector, YoloDetector
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,14 +90,18 @@ def load_camera_flip(path: Path = ROOT / "config" / "camera.json") -> str:
 
 
 def load_patrol_config(
-    target: str = "person", path: Path = ROOT / "config" / "patrol.json"
+    target: str = "person", path: Path | None = ROOT / "config" / "patrol.json"
 ) -> PatrolConfig:
     """默认值 → 目标参数（TARGET_PROFILES）→ 标定结果（tools/calibrate_camera.py 写入）。"""
     cfg = PatrolConfig(**TARGET_PROFILES.get(target, {}))
-    if path.exists():
-        for k, v in json.loads(path.read_text()).items():
+    data = {}
+    if path is not None and path.exists():
+        data = json.loads(path.read_text())
+        for k, v in data.items():
             if hasattr(cfg, k):
                 setattr(cfg, k, tuple(v) if isinstance(v, list) else v)
+    if "viewpoints" not in data:  # 扫描视点跟着舵机中心走
+        cfg.viewpoints = viewpoints_around(cfg.servo_center)
     return cfg
 
 
@@ -123,6 +129,10 @@ class ControllerActuator:
     def stop(self) -> None:
         self.ctl.release()
 
+    def busy(self) -> bool:
+        """上一个脉冲是否还没做完（按实际发出时刻计时），巡检据此给分段转动排队。"""
+        return self.ctl.busy
+
     def signal(self, pattern: str) -> None:
         self.last_signal = pattern
         self.ctl.command(encode_light(Light[pattern.upper()]))
@@ -141,8 +151,10 @@ class App:
         target: str = "person",
         drive: bool = True,
         flip: str = "none",
+        log_runs: bool | None = None,
     ):
         self.mock, self.camera_ip, self.drive = mock, camera_ip, drive
+        self.calib_heading = False  # 标定时前进测车头方向：真车上不可靠（D-019），默认不做
         self.net_warning = "" if mock else route_warning(camera_ip)
         self.hub = FrameHub()
         self.world: MockWorld | None = None
@@ -158,7 +170,10 @@ class App:
         self.ctl = MotionController(self.link, firmware_config=self._firmware_config())
         self.recorder = Recorder(self.hub, CAPTURES / "recordings")
         self.target = target
-        self.patrol_cfg = load_patrol_config(target)
+        # 模拟器是另一辆「车」：不用真车的标定文件
+        self.patrol_cfg = load_patrol_config(
+            target, None if mock else ROOT / "config" / "patrol.json"
+        )
         self.patrol_cfg.drive = drive
         self.patrol_cfg.keep_searching = True  # 演示：没找到就一直找，直到按停止
         self.actuator = ControllerActuator(self.ctl, drive)
@@ -178,9 +193,27 @@ class App:
         # 自动标定：第一次开始巡检时先测舵机和转向，结果立即生效并写入 config/patrol.json
         self.calib = {"state": "never", "step": "", "error": "", "result": {}, "then_patrol": False}
         self._calib_cancel = threading.Event()
+        # 运行记录：真车默认开（模拟器加 --log 才开），每次启动一个文件夹 captures/runs/<时间>/
+        self.runlog: RunLogger | None = None
+        if (not mock) if log_runs is None else log_runs:
+            self.runlog = RunLogger(
+                CAPTURES / "runs",
+                {
+                    "mock": mock,
+                    "camera_ip": camera_ip,
+                    "target": target,
+                    "drive": drive,
+                    "flip": flip,
+                    "patrol_config": asdict(self.patrol_cfg),
+                },
+                repo=ROOT,
+            )
+            self.ctl.on_note = lambda msg: self.runlog.event("log", msg=msg)
+        self._run_id, self._run_open, self._last_snap = None, False, 0.0
 
     def start(self) -> None:
         self.reader.start()
+        self.ctl.set_servo(self.patrol_cfg.servo_center)  # 开机先把摄像头摆正
         self.ctl.start()
         if self.worker:
             self.worker.start()
@@ -189,10 +222,13 @@ class App:
     def close(self) -> None:
         self._halt.set()
         self.patrol.stop("Server stopping")
+        self._record()
         self.recorder.stop()
         if self.worker:
             self.worker.close()
         self.ctl.close()
+        if self.runlog:
+            self.runlog.close()
         self.reader.close()
 
     def _patrol_loop(self) -> None:
@@ -200,10 +236,70 @@ class App:
             try:
                 if self.ctl.estopped and self.patrol.active:
                     self.patrol.stop("Emergency stop")
+                if self.ctl.fail_streak >= 3 and (self.patrol.active or self.calibrating):
+                    self.cancel_calibration()
+                    self.patrol.stop("Commands are not reaching the car (WiFi lost?)")
                 self.patrol.step(time.monotonic())
+                self._record()
             except Exception as exc:  # noqa: BLE001  巡检出错时停车，不能让线程静默退出
                 self.ctl.release()
                 self.ctl._note(f"patrol error: {exc}")
+
+    def _record(self) -> None:
+        """运行记录：每次巡检开始/结束各记一条，进行中每 0.5 s 记一次状态快照。
+
+        用巡检的开始时间区分每一次（停止后立刻又开始，中间那一瞬可能看不到「不在运行」）。
+        """
+        if not self.runlog:
+            return
+        p, now = self.patrol, time.monotonic()
+        if p.started_at is not None and p.started_at != self._run_id:
+            if self._run_open:
+                self._end_run()  # 上一次结束得太快没看到：先补上结束记录
+            self._run_id, self._run_open = p.started_at, True
+            self.runlog.event("run_start", target=self.target, config=asdict(self.patrol_cfg))
+        if (p.active or self.calibrating) and now - self._last_snap >= 0.5:
+            self._last_snap = now
+            st = p.status()
+            self.runlog.event(
+                "state",
+                phase=st["phase"],
+                message=st["message"],
+                servo=st["servo"],
+                heading=st["heading_est"],
+                target_rel=st["target_rel"],
+                det=st["detection"],
+                size=st["approach"]["size"],
+                calibrating=self.calibrating,
+                link_ok=self.link.ok,
+                latency_ms=self.link.latency_ms and round(self.link.latency_ms),
+                fail_streak=self.ctl.fail_streak,
+                fps=round(self.hub.fps, 1),
+                frame_age=self.hub.age(),
+                det_ms=self.worker.ms if self.worker else None,
+            )
+        if self._run_open and not p.active:
+            self._end_run()
+
+    def _end_run(self) -> None:
+        p = self.patrol
+        summary = {
+            "result": p.s.result,
+            "message": p.s.message,
+            "elapsed_s": p._elapsed(),
+            "events": list(p.events),
+            "selfcal": {
+                "rot_sign": p.rot_sign,
+                "pan_sign": p.pan_sign,
+                "turn_rate_deg_s": round(p.turn.rate, 1),
+                "turn_coast_deg": round(p.turn.coast, 1),
+            },
+            "calibration": self.calib,
+            "config": asdict(self.patrol_cfg),
+        }
+        self.runlog.event("run_end", **{k: summary[k] for k in ("result", "message", "elapsed_s")})
+        self.runlog.run_summary(summary)
+        self._run_open = False
 
     def _firmware_config(self) -> tuple[str, ...]:
         """固件 v2 配置：看门狗、急停距离、声音开关（官方固件会忽略）；每 5 s 重发一次。"""
@@ -226,6 +322,7 @@ class App:
         if self.calibrating:
             return False
         self._calib_cancel.clear()
+        self.ctl.fail_streak = 0  # 重新开始：之前断网的失败计数不算
         self.calib = {
             "state": "running",
             "step": "camera servo",
@@ -236,44 +333,55 @@ class App:
         threading.Thread(target=self._run_calibration, name="calibrate", daemon=True).start()
         return True
 
+    def set_servo_center(self, angle: int, save: bool = True) -> None:
+        """摄像头正对车头的舵机角度：扫描视点跟着重排，立即生效。"""
+        self.patrol_cfg.servo_center = angle
+        self.patrol_cfg.viewpoints = viewpoints_around(angle)
+        self.ctl.set_servo(angle)
+        self.ctl._note(f"servo center set to {angle}")
+        if save and not self.mock:
+            save_patrol_calibration({"servo_center": angle})
+
     def cancel_calibration(self) -> None:
         self._calib_cancel.set()
 
     def _run_calibration(self) -> None:
-        cal = Calibrator(
+        cfg = self.patrol_cfg
+        rep = Calibrator(
             self.hub,
             self.ctl,
             log=self.ctl._note,
             aborted=lambda: self._calib_cancel.is_set() or self.ctl.estopped,
+            on_step=lambda name: self.calib.update(step=name),
+        ).run(
+            cfg.hfov_deg,
+            cfg.pan_sign,
+            cfg.servo_center,
+            drive=self.drive,
+            heading=self.calib_heading,
         )
-        result, errors = {}, []
-        steps = [("camera servo", lambda: cal.servo())]
-        if self.drive:
-            steps.append(
-                ("turning", lambda: cal.rotate(result.get("hfov_deg", self.patrol_cfg.hfov_deg)))
-            )
-        for name, run in steps:
-            self.calib["step"] = name
-            try:
-                result.update(run())
-            except (CalibrationError, OSError) as exc:
-                errors.append(str(exc))
-                if self._calib_cancel.is_set() or self.ctl.estopped:
-                    break
-        self.ctl.release()
-        for k, v in result.items():
-            setattr(self.patrol_cfg, k, v)
-        if result and not self.mock:  # 模拟器测出的是模拟世界的值，不能写进真车配置
-            save_patrol_calibration(result)
-        cancelled = self._calib_cancel.is_set() or self.ctl.estopped
-        self.calib.update(
-            state="cancelled" if cancelled else "failed" if errors and not result else "done",
-            step="",
-            error="; ".join(errors),
-            result=result,
-        )
-        self.ctl._note(f"calibration {self.calib['state']}: {result} {self.calib['error']}")
-        if self.calib["then_patrol"] and not cancelled:
+        if "servo_center" in rep.result:
+            self.set_servo_center(rep.result["servo_center"], save=False)
+        for k, v in rep.result.items():
+            setattr(cfg, k, v)
+        if rep.result and not self.mock:  # 模拟器测出的是模拟世界的值，不能写进真车配置
+            save_patrol_calibration(rep.result)
+        if rep.cancelled:
+            state = "cancelled"
+        elif rep.not_moving or (rep.errors and not rep.result):
+            state = "failed"
+        else:
+            state = "partial" if rep.errors else "done"
+        self.calib.update(state=state, step="", error="; ".join(rep.errors), result=rep.result)
+        self.ctl._note(f"calibration {state}: {rep.result} {self.calib['error']}")
+        if self.runlog:
+            self.runlog.event("calibration", **self.calib)
+        if not self.calib["then_patrol"] or rep.cancelled:
+            return
+        if rep.not_moving:  # 车身不动还去巡检，只会原地一直扫同一个方向
+            self.ctl._note("patrol not started: the car did not move during calibration")
+            self.calib.update(state="never", blocked=True)  # 放下车轮再点 Start 会重新标定
+        else:
             self.patrol.start(time.monotonic())
 
     def manual_override(self) -> None:
@@ -318,10 +426,18 @@ class App:
             "signal": {"last": self.actuator.last_signal, "muted": self.muted},
             "patrol_config": {
                 k: getattr(self.patrol_cfg, k)
-                for k in ("hfov_deg", "pan_sign", "rotate_deg_per_s", "rotate_sign", "detect_prob")
+                for k in (
+                    "hfov_deg",
+                    "pan_sign",
+                    "servo_center",
+                    "rotate_deg_per_s",
+                    "rotate_sign",
+                    "detect_prob",
+                )
             },
             "detector": self.worker.snapshot() if self.worker else {"state": "off"},
             "log": [{"t": t, "msg": m} for t, m in self.ctl.log[-12:]],
+            "run_dir": str(self.runlog.dir.relative_to(ROOT)) if self.runlog else None,
         }
 
 
@@ -346,6 +462,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(self.app.status())
         if path == "/api/stream":
             return self._stream()
+        if path == "/api/log":  # 最近 400 条指令/巡检日志（完整记录在 captures/runs/）
+            return self._json([{"t": t, "msg": m} for t, m in self.app.ctl.log])
         if path == "/api/frame.jpg":
             jpeg = self.app.hub.jpeg
             if not jpeg:
@@ -389,6 +507,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if self.app.worker is None or self.app.worker.state != "ready":
                     return self._json({"ok": False, "error": "detector not ready"}, 409)
                 ctl.release()
+                ctl.fail_streak = 0
                 # 这次运行还没标定过：先自动标定，标定完自动开始巡检（calibrate=false 跳过）
                 if body.get("calibrate", True) and self.app.calib["state"] == "never":
                     return self._json(
@@ -399,6 +518,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.app.cancel_calibration()
             self.app.patrol.stop("Stopped by user", by_user=True)
             return self._json({"ok": True})
+        if path == "/api/servo_center":  # 当前角度设为「摄像头正对车头」，立即生效并保存
+            angle = max(35, min(145, int(body.get("angle", ctl.servo_angle))))
+            self.app.set_servo_center(angle)
+            return self._json({"ok": True, "servo_center": angle})
         if path == "/api/calibrate":
             if ctl.estopped:
                 return self._json({"ok": False, "error": "emergency stop is active"}, 409)
@@ -517,6 +640,11 @@ def main() -> None:
         default=load_camera_flip(),
         help="摄像头装反时转正画面（默认读 config/camera.json，没有就是 none）",
     )
+    ap.add_argument(
+        "--log",
+        action="store_true",
+        help="模拟器也写运行记录（真车默认就写，在 captures/runs/）",
+    )
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
     args = ap.parse_args()
@@ -529,6 +657,7 @@ def main() -> None:
         target=args.target,
         drive=not args.no_drive,
         flip=args.flip,
+        log_runs=True if args.log else None,
     )
     Handler.app = app
     app.start()
@@ -537,6 +666,8 @@ def main() -> None:
     print(f"控制台已启动（{'模拟器' if args.mock else '真实小车 ' + args.camera_ip}）")
     if args.no_drive:
         print("  只扫不走：车轮指令全部禁用，只转摄像头舵机")
+    if app.runlog:
+        print(f"  运行记录：{app.runlog.dir.relative_to(ROOT)}/")
     if app.net_warning:
         print(f"\n  !!! {app.net_warning}\n")
     if args.flip != "none":

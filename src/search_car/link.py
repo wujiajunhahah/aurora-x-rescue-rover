@@ -84,7 +84,9 @@ class MotionController:
         self._last_config = -1e9
         self.config_ok: bool | None = None  # 看门狗/急停/静音最近一次是否送达
         self._pulse_ms = 0
-        self._lock = threading.RLock()
+        self._lock = threading.RLock()  # 只保护状态，绝不在持有它时做网络 I/O
+        self._io = threading.Lock()  # 串行化发送（每条指令新建 WiFi 连接，最长 1 s）
+        self._pulse_seq = 0  # 每个新脉冲加 1，用来判断发送期间有没有被新脉冲覆盖
         self._want = Motion.STOP
         self._sent: Motion | None = None
         self._deadline = 0.0
@@ -95,6 +97,8 @@ class MotionController:
         self.last_cmd = ""
         self.last_cmd_at = 0.0
         self.log: list[tuple[float, str]] = []
+        self.on_note: Callable[[str], None] | None = None  # 每条日志的回调（写运行记录）
+        self.fail_streak = 0  # 连续发送失败的次数（WiFi 断了会一直涨）
         self._stop_thread = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -126,6 +130,7 @@ class MotionController:
             ms = max(30, min(int(ms), MAX_PULSE_MS))
             self._want, self._pulse, self._pulse_ms = Motion(motion), True, ms
             self._sent = None  # 即使和上一个动作相同，也要发出新的脉冲
+            self._pulse_seq += 1
             self._deadline = self.clock() + ms / 1000
             return True
 
@@ -140,7 +145,7 @@ class MotionController:
         with self._lock:
             self.estopped = True
             self._want, self._pulse = Motion.STOP, False
-            self._send_stop()
+        self._send_stop()
 
     def reset(self) -> None:
         with self._lock:
@@ -148,7 +153,7 @@ class MotionController:
 
     def command(self, text: str) -> None:
         """立即发送一条非运动指令（灯语、到达闸门、声音开关）。"""
-        with self._lock:
+        with self._io:
             self._send(text)
 
     def set_servo(self, angle: int) -> int:
@@ -158,31 +163,53 @@ class MotionController:
 
     # ---- 周期执行 ----
     def step(self) -> None:
-        """由后台线程每 ~30 ms 调用；测试里可手动调用。"""
+        """由后台线程每 ~30 ms 调用；测试里可手动调用。
+
+        先在状态锁里决定这一轮要发什么，再放开状态锁去发：网络卡住时（每条最长 1 s），
+        网页刷新、巡检查询 busy、急停都不会被堵住。
+        """
+        plan: list[tuple[str, str]] = []  # (指令, 类别)
         with self._lock:
             now = self.clock()
             due = now - self._last_config >= self.CONFIG_EVERY_S
             if self.firmware_config and due and not self._pulse:  # 脉冲期间不插队，免得脉冲晚发
                 self._last_config = now
-                self.config_ok = all([self._send(text) for text in self.firmware_config])
+                plan += [(text, "config") for text in self.firmware_config]
             if self._want != Motion.STOP and now >= self._deadline:
                 self._want, self._pulse = Motion.STOP, False  # 心跳超时或脉冲结束
+            seq = self._pulse_seq
             if self._want != self._sent:
                 if self._want == Motion.STOP:
-                    self._send_stop()
+                    plan.append(("", "stop"))
                 else:
                     ms = self._pulse_ms if self._pulse else 0  # 脉冲交给固件计时
-                    self._send(encode_motion(self._want, ms=ms))
-                    self._sent, self._last_motion_send = self._want, now
-                    if self._pulse:  # 从实际发出时刻重新计时（发送可能排队、走 WiFi 要 100+ ms）
-                        self._deadline = self.clock() + self._pulse_ms / 1000 + PULSE_MARGIN_S
+                    plan.append(
+                        (encode_motion(self._want, ms=ms), "pulse" if self._pulse else "move")
+                    )
+                    self._last_motion_send = now
+                self._sent = self._want
             elif self._want != Motion.STOP and not self._pulse:
                 if now - self._last_motion_send >= self.keepalive:  # 持续运动：喂固件看门狗
-                    self._send(encode_motion(self._want))
+                    plan.append((encode_motion(self._want), "move"))
                     self._last_motion_send = now
             if self.servo_angle != self._servo_sent:
                 self._servo_sent = self.servo_angle
-                self._send(encode_servo(self.servo_angle))
+                plan.append((encode_servo(self.servo_angle), "servo"))
+        config_ok = []
+        for text, kind in plan:
+            if kind == "stop":
+                self._send_stop()
+                continue
+            with self._io:
+                ok = self._send(text)
+            if kind == "config":
+                config_ok.append(ok)
+            elif kind == "pulse":
+                with self._lock:  # 从实际发出时刻重新计时（发送可能排队、走 WiFi 要 100+ ms）
+                    if self._pulse_seq == seq and self._pulse:
+                        self._deadline = self.clock() + self._pulse_ms / 1000 + PULSE_MARGIN_S
+        if config_ok:
+            self.config_ok = all(config_ok)
 
     def start(self) -> None:
         self._send_stop()
@@ -218,18 +245,24 @@ class MotionController:
                 self._note(f"controller error: {exc}")
 
     def _send_stop(self) -> None:
-        for i in range(self.STOP_REPEATS):  # 停车指令重复发，防止单次丢包
-            self._send(encode_motion(Motion.STOP))
-            if i < self.STOP_REPEATS - 1:
-                self.sleep(0.04)
-        self._sent = Motion.STOP
+        with self._io:
+            for i in range(self.STOP_REPEATS):  # 停车指令重复发，防止单次丢包
+                self._send(encode_motion(Motion.STOP))
+                if i < self.STOP_REPEATS - 1:
+                    self.sleep(0.04)
+        with self._lock:
+            if self._want == Motion.STOP:
+                self._sent = Motion.STOP
 
     def _send(self, text: str) -> bool:
         ok = self.link.send(text)
         self.last_cmd, self.last_cmd_at = text, self.clock()
+        self.fail_streak = 0 if ok else self.fail_streak + 1
         self._note(f"{text} {'ok' if ok else 'FAILED'}")
         return ok
 
     def _note(self, msg: str) -> None:
         self.log.append((time.time(), msg))
-        del self.log[:-80]
+        del self.log[:-400]
+        if self.on_note:
+            self.on_note(msg)
