@@ -691,3 +691,40 @@ def test_tall_target_creeps_forward_when_lost_up_close():
     _feed(patrol, t, None)  # 太近，检测不到
     assert patrol.s.phase == "APPROACH", patrol.events[-3:]
     assert "creeping" in patrol.s.message
+
+
+def test_stale_frame_after_servo_move_is_ignored():
+    """真车 20261126_190929：画面卡顿后成串到达，舵机转到 145° 后收到的是 65° 时拍的旧画面。
+
+    旧画面（和挪舵机之前一样）不能算到新角度上；画面变了才算。
+    """
+    act = _Recorder()
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    before, after = ViewSig((0.2,) * 4), ViewSig((0.6,) * 4)
+    patrol._sig_last = before
+    patrol._move_servo(patrol.s.servo + 40)
+    t = patrol.s.ready_at + 0.05
+    seen = patrol.s.view_frames
+    patrol.on_frame(t, [], before)  # 旧画面
+    patrol.step(t + 0.01)
+    assert patrol.s.view_frames == seen
+    patrol.on_frame(t + 0.1, [], after)  # 新画面
+    patrol.step(t + 0.11)
+    assert patrol.s.view_frames == seen + 1
+
+
+def test_confident_target_in_view_overrides_wrong_expectation():
+    """预计目标还在画面外（+96°，其实是旧画面算错的），画面里却稳稳看到它在 +16°：以画面为准。"""
+    act = _Recorder()
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    patrol._dir_known = True
+    patrol._begin_align(0.0, 96.0)
+    for k in range(60):  # 等第一步转完
+        patrol.step(0.05 * k)
+    t = max(3.0, patrol.s.ready_at + 0.05)
+    cx = 0.5 + 16 / patrol.cfg.hfov_deg
+    _feed(patrol, t, Detection(cx, 0.5, 0.3, 0.9, 0.6, "mannequin"))
+    assert any("not" in e and "as expected" in e for e in patrol.events), patrol.events[-3:]
+    assert patrol.s.message.startswith("Target at +16 deg"), patrol.s.message  # 朝 +16° 转

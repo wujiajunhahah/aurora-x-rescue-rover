@@ -97,6 +97,10 @@ class PatrolConfig:
     align_step_deg: float = 15.0
     align_max_steps: int = 12  # 对准最多转几步（90° 约 6 步 + 几次修正）
     lost_s: float = 1.5  # 跟踪中连续这么久没看到目标就判丢失
+    # 舵机挪 ≥ 10° 或车身转动之后，画面必须先「变了」才算新鲜，最多等这么久。
+    # 真车画面会卡顿后成串到达，迟到的旧画面会被算到新角度上
+    # （2026-11-26：舵机 145° 时用了 65° 时的画面，目标方位错了约 80°）
+    stale_max_s: float = 1.2
     # ---- 靠近（对准之后；approach=False 时停在 LOCKED） ----
     approach: bool = True
     arrive_cm: int = 40  # 到达距离：固件按超声波判断，对人建议 ≥ 40 cm
@@ -165,6 +169,15 @@ def sig_diff(a, b) -> float:
     if a is None or b is None or len(a) != len(b) or not len(a):
         return 1.0
     return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def view_change(a, b) -> float:
+    """两帧画面差多少：缩略图的平均差，和亮度剖面（有的话）的平均差，取大的。"""
+    d = sig_diff(a, b)
+    pa, pb = profile_of(a), profile_of(b)
+    if pa and pb and len(pa) == len(pb):
+        d = max(d, sum(abs(x - y) for x, y in zip(pa, pb)) / len(pa))
+    return d
 
 
 @dataclass
@@ -343,6 +356,7 @@ class Patrol:
         self.turn = TurnModel(self.cfg.rotate_deg_per_s)
         self._dir_known, self._align_turn = False, None
         self._gate = self.cfg.confirm_max_jump_deg  # 对准时只认预计方位附近的检测
+        self._stale, self._fresh_at, self._recover = None, 0.0, False
         self._turn_fail = 0
         self._turn_acc, self._turns_acc = 0.0, 0  # 上次罗盘确认朝向以来：计划转了多少度、转了几次
         self._float = (
@@ -376,9 +390,26 @@ class Patrol:
     def _move_servo(self, angle: int) -> bool:
         if angle == self.s.servo:
             return False
+        if abs(angle - self.s.servo) >= 10:
+            self._expect_change(self.now)
         self.s.servo, self._win_sig = angle, None
         self.act.set_servo(angle)
         return True
+
+    def _expect_change(self, now: float) -> None:
+        """刚动过：之后的画面要和动之前不一样才算新鲜（防止卡顿后迟到的旧画面）。"""
+        if self._sig_last is not None:
+            self._stale = (self._sig_last, now + self.cfg.stale_max_s)
+
+    def _still_stale(self, now: float, sig) -> bool:
+        if self._stale is None or sig is None:
+            return False
+        ref, until = self._stale
+        thr = max(self.cfg.stall_floor, self.cfg.stall_noise_k * (self.noise or 0.0))
+        if now < until and view_change(sig, ref) < thr:
+            return True
+        self._stale, self._fresh_at = None, now
+        return False
 
     def _wait(self, now: float, settle: float) -> None:
         """动作之后等 settle 秒画面稳定（再加画面延迟），之后到达的帧才算「新鲜」。"""
@@ -406,7 +437,7 @@ class Patrol:
         return True
 
     def _gone(self, now: float) -> bool:
-        return now - max(self.s.last_seen, self.s.ready_at) >= self.cfg.lost_s
+        return now - max(self.s.last_seen, self.s.ready_at, self._fresh_at) >= self.cfg.lost_s
 
     def _best(self, dets: list[Detection], conf: float | None = None) -> Detection | None:
         conf = self.cfg.min_conf if conf is None else conf
@@ -429,6 +460,8 @@ class Patrol:
 
     # ---------------- 每一帧 ----------------
     def _on_fresh_frame(self, now: float, dets: list[Detection], sig=None) -> None:
+        if self._still_stale(now, sig):
+            return  # 画面还没变：是动之前拍的旧画面，不算
         tracking = self.s.phase != "SCAN"
         det = self._best(dets, self.cfg.track_conf if tracking else None)
         if det is not None:
@@ -458,8 +491,12 @@ class Patrol:
         self._wait(now, self.cfg.servo_settle_s if moved else 0.0)
         self.s.view_frames = self.s.confirm_hits = self.s.confirm_misses = 0
         self.s.phase = "SCAN"
-        n = len(self.s.vp_order)
-        self.s.message = f"Scanning sector {self.s.sector + 1}, view {self.s.vp_idx + 1}/{n}"
+        n, i = len(self.s.vp_order), self.s.vp_idx + 1
+        self.s.message = (
+            f"Lost it: looking where it was last seen, view {i}/{n}"
+            if self._recover
+            else f"Scanning sector {self.s.sector + 1}, view {i}/{n}"
+        )
 
     def _on_scan_frame(self, now: float, det: Detection | None, sig) -> None:
         profile = profile_of(sig)
@@ -543,6 +580,7 @@ class Patrol:
         self._turn_to_next_sector(now)
 
     def _turn_to_next_sector(self, now: float) -> None:
+        self._recover = False
         self.s.phase = "TURN"
         self.s.message = f"Turning {self.cfg.body_step_deg:.0f} deg to the next sector"
         # 先「扭头」：摄像头转向转动一侧，新方向一进视野就能看到（转身途中发现目标会刹车）
@@ -612,6 +650,8 @@ class Patrol:
     def _after_rotation(self, now: float, rot: _Rotation) -> None:
         self._frames.clear()
         self._last_turn = rot
+        if rot.kind == "rotate" and rot.ref is not None:
+            self._stale = (rot.ref, now + self.cfg.body_settle_s + self.cfg.stale_max_s)
         if self.s.phase == "TURN":
             self._begin_sector(now, self._snake_order())
         elif self.s.phase in ("ALIGN", "PROBE"):
@@ -805,7 +845,11 @@ class Patrol:
             return
         moved = (det.cx - self._probe_cx) * self.cfg.hfov_deg
         if abs(moved) >= 3:
-            self.turn.observe(self._probe_ms, abs(moved))
+            # 转速：只信合理的读数。比预测慢一半以上多半是测错了（真车用了旧画面，读出 x0.47）；
+            # 快很多是可能的（真车实测比默认快约 3 倍，D-018）
+            ratio = abs(moved) / max(self.turn.deg(self._probe_ms), 1.0)
+            if 0.5 <= ratio <= 6.0:
+                self.turn.observe(self._probe_ms, abs(moved))
             if (moved > 0) == (self._probe_turn > 0):
                 self.rot_sign = -self.rot_sign
                 self.heading -= 2 * self._probe_turn
@@ -846,21 +890,27 @@ class Patrol:
         step = self.cfg.align_step_deg
         deg = max(-step, min(step, self.cfg.align_gain * e))
         self.s.align_steps += 1
-        self.s.message = f"Target at {e:+.0f} deg, turning {deg:+.0f} (step {self.s.align_steps})"
+        where = f"Target at {e:+.0f} deg" if measured else f"Out of view, expected at {e:+.0f} deg"
+        self.s.message = f"{where}, turning {deg:+.0f} (step {self.s.align_steps})"
         self._start_rotation(now, deg)
         self._align_turn = (e, self._last_turn_ms) if measured else None
         self._gate = max(self.cfg.confirm_max_jump_deg, 0.6 * abs(deg))
 
     def _on_align_frame(self, now: float, det: Detection | None, sig) -> None:
-        if det is not None and abs(self._rel_of(det) - (self.target_rel or 0.0)) > self._gate:
-            det = None  # 离预计方位太远：多半是误检
+        expect = self.target_rel or 0.0
+        out_of_view = abs(expect) > 0.4 * self.cfg.hfov_deg
+        if det is not None and abs(self._rel_of(det) - expect) > self._gate:
+            if out_of_view and det.conf >= self.cfg.min_conf:
+                # 以为目标还在画面外，画面里却有一个很确定的目标：
+                # 预计方位错了（比如用了旧画面），以画面为准
+                self._event(
+                    f"Target is at {self._rel_of(det):+.0f} deg, not {expect:+.0f} as expected"
+                )
+            else:
+                det = None  # 离预计方位太远：多半是误检
         if det is None:
             self.s.align_ok = 0  # 「稳住」要连续几帧都看到，零星误检凑不出来
-            expect = self.target_rel or 0.0
-            if (
-                abs(expect) > 0.4 * self.cfg.hfov_deg
-                and self.s.align_steps < self.cfg.align_max_steps
-            ):
+            if out_of_view and self.s.align_steps < self.cfg.align_max_steps:
                 self._align_step(now, expect, measured=False)  # 目标预计还在画面外：接着朝它转
             else:
                 self._missed(now, det, "Target lost while aligning")
@@ -994,7 +1044,7 @@ class Patrol:
         self.target_rel = None
         self.coverage.reset()
         order = sorted(self.cfg.viewpoints, key=lambda v: abs(self._pan(v) - last))
-        self.s.sector = 0
+        self.s.sector, self._recover = 0, True
         self._begin_sector(now, order)
 
     # ---------------- 工具 ----------------

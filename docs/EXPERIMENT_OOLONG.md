@@ -75,18 +75,27 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 5. **对准**（D-020）：摄像头回正（画面中心 = 车头），车身**每步最多转 15°、转完看一眼**；目标暂时在画面外就继续朝它转；
    目标在画面中央 ±6° 内、连续 2 帧看到，才算对准。
 6. **靠近**：一小步一小步前进，**每步都重新检测**，偏差超过 8° 先原地修正。
-   瓶子：框高占画面 85%（约 25~30 cm）停车；人偶：按框高判断远近，框高 ≥ 85% 后检测不到也慢慢盲走，固件超声波在 40 cm 停车。
+   瓶子：框高占画面 85%（约 25~30 cm）停车；人偶：按框高判断远近，框高 ≥ 85% 后检测不到也慢慢盲走，固件超声波在 **20 cm** 停车（15 cm 急停兜底）。
+   想再近或远一点：改 `config/targets.json` 里 `mannequin` 的 `arrive_cm`（不要小于 18）。
 7. **丢失**：跟踪中 1.5 s 没看到目标 → 舵机在预计方位附近重扫。
 8. **保护停止**：指令连续 3 次发不出去（WiFi 断了）→ 自动停止巡检。
 
 ## 5. 看 Log 页判断走到了哪一步
+**一句话逻辑**：摄像头扫一圈找目标 → 看到就停下确认 → 摄像头回正，车身一小步一小步转到正对目标 →
+一小步一小步往前走、每步都重新看一眼、偏了就先转正 → 很近了看不清就慢慢蹭，超声波到距离停车。
+任何时候看丢了，先在最后看到的地方附近找，找不到再转身重新扫。
+另外：舵机或车身一动，要等画面真的变了才用（卡顿时迟到的旧画面不算，最多等 1.2 s）。
+
 
 | Log 里的字样 | 含义 |
 |---|---|
 | `Target confirmed at -15 deg` | 确认找到，目标在车头左边 15° |
 | `Turn direction OK (target moved +11 deg)` | 转向自检通过；`was reversed, corrected` = 方向接反已纠正 |
-| `Turn rate x0.88 vs calibration` | 实际转速是标定值的几倍，**0.7~1.3 都正常**（对准会边转边修正） |
-| `Target at +40 deg, turning +15 (step 2)` | 对准中：第几步、这步转多少 |
+| `Turn rate x0.88 vs calibration` | 实际转速是标定值的几倍，**0.7~1.3 都正常**（对准会边转边修正）；慢于 0.5 倍的读数会被当成测错丢掉 |
+| `Target at +40 deg, turning +15 (step 2)` | 对准中：画面里看到目标在 +40°，这步转 +15° |
+| `Out of view, expected at +66 deg, turning +15` | 目标暂时在画面外（舵机回正后看不到），按预计方位接着转 |
+| `Target is at +16 deg, not +96 as expected` | 预计方位错了，但画面里稳稳看到目标：以画面为准 |
+| `Lost it: looking where it was last seen, view 1/5` | 跟丢后，舵机先在最后看到的方向附近找，找不到才转身 |
 | `Facing the target (-4 deg)` | 对准完成，开始靠近 |
 | `Drifted … deg, correcting before moving on` | 靠近时偏了，先原地修正 |
 | `Target lost while aligning` / `while approaching` | 1.5 s 没看到目标，回附近重扫 |
