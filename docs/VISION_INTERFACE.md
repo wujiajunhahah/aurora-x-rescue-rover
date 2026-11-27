@@ -52,7 +52,7 @@ class Detection:            # src/search_car/detection.py
 
 可以直接用标定工具测 1（控制台开着，目标放在 1~3 m）：
 ```bash
-../.venv/bin/python tools/calibrate_camera.py detect
+.venv/bin/python tools/calibrate_camera.py detect
 ```
 
 ## 5. 接进来的方法（只改配置，不改巡检和控制台）
@@ -71,7 +71,7 @@ class Detection:            # src/search_car/detection.py
 例：把 `cv` 分支的 `mannequin_114_input`（局部归一化 + 缩放 0.65 + 左右补 60、上下补 35）接进巡检：
 ```json
 "mannequin-cv": {
-  "note": "cv 分支离线预设：114 号片段 40/40，其他片段 0~9/40，实车未验证",
+  "note": "cv 分支离线预设：114 号片段 40/40，126为9/41，其余三段为0；装膜人偶真车8轮3轮到达，D-025修改后待复测",
   "detector": {"kind": "yolo", "weights": "yolo26n.pt", "classes": [0], "label": "mannequin",
                "imgsz": 320, "conf": 0.25,
                "enhance": "search_car.enhance:mannequin_114_input",

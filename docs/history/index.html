@@ -304,6 +304,11 @@ const KPIS = [
 ];
 const VIDEO = "../../captures/recordings/mp4/";   // 线上版发布时改成 videos/
 const EVENTS = [
+  { date: "2026-11-27", kind: "decision", title: "cv完整交接核对：同步团队进展与新人阅读入口",
+    points: ["核对GitHub：视觉提交6ec34be及PR #5已合入dev，cv快进同步团队集成602367f",
+             "补齐新人指南、固定参数数值证据、媒体入口、通俗讲解和镜头安排；纠正首页、架构、状态表的过时描述；当前检出缺10段视频且发布脚本第30行变量展开失败，本次线上更新待补",
+             "保留114为40/40、126为9/41与装膜真车8轮3轮到达的各自条件；D-025修改后仍待实车复测"],
+    refs: "README.md · docs/GETTING_STARTED.md · docs/PROJECT_STATUS.md · docs/DATA.md · docs/reports/" },
   { date: "2026-11-02", kind: "start", title: "建仓：确认平台、协议和分工",
     points: ["实物是 Yahboom Roboduino V2，不是技术文档里的 Zeus Car（D-001）",
              "从官方 APP 和固件源码核对出视频地址、WebSocket 控制和 7 条运动指令",
