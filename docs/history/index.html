@@ -486,6 +486,12 @@ const EVENTS = [
              "采集办公室素材：先由用户放车拍 90 张（只转舵机、车轮禁用）；再由 Claude 原地转 4 个朝向自动拍 72 张（只原地转，不前进）",
              "结论：灰色桌腿、灰色插座盒、白柜子常被当成地面，有时地面本身被当成障碍 → 光靠颜色不行，下一步试深度模型（Depth-Anything-V2-Small）"],
     refs: "src/search_car/nav/floor.py · tools/capture_scene.py · captures/scenes/20261127_154947、155749（本地，不入库）" },
+  { date: "2026-11-27", kind: "fix", title: "导航接上控制台：真车适配器 + 运行工具（控制台模拟器 84 s 找到）",
+    points: ["ConsoleRobot：把导航的 Robot 接口接到控制台 HTTP（看、扫、转、走、急停都经控制台），可走区域感知作为参数注入，换感知不改别处",
+             "tools/nav_run.py：默认控制台模拟器；--real 真车要先确认周围安全；Ctrl+C / 出错急停",
+             "控制台模拟器里整条链路跑通：扫描 → +60° 看到目标 → 跟丢回去搜 → −141° 再看到 → 靠近到达，84 s",
+             "还差：真车可用的可走区域感知（颜色分割不可靠），所以真车还不能放地上跑导航"],
+    refs: "src/search_car/nav/console_robot.py · tools/nav_run.py · tests/test_nav_console.py" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
