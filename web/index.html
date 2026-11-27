@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0f14">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Search car console</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <section id="view">
+    <img id="video" alt="Camera feed" draggable="false">
+    <div id="novideo"><b>No video</b><span id="novideoWhy">Waiting for the camera stream…</span></div>
+    <canvas id="overlay" aria-hidden="true"></canvas>
+    <div id="reticle" aria-hidden="true"></div>
+
+    <header id="top">
+      <div class="chips">
+        <span class="chip" id="chipLink"><i class="dot"></i><span>Car</span><em id="linkText">–</em></span>
+        <span class="chip" id="chipStream"><i class="dot"></i><span>Video</span><em id="streamText">–</em></span>
+        <span class="chip warn" id="chipMock" hidden>SIM</span>
+      </div>
+      <div class="seg" role="tablist" aria-label="Mode">
+        <button class="on" data-mode="manual" role="tab" aria-selected="true">Manual</button>
+        <button data-mode="auto" role="tab" aria-selected="false">Patrol</button>
+      </div>
+      <button class="icon" id="btnSheet" aria-label="Sensors and tools">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+      </button>
+    </header>
+
+    <div id="banner" role="status"></div>
+    <div class="camctl" id="camctl" aria-label="Camera servo">
+      <button class="mini" id="camDown" aria-label="Camera down">◀</button>
+      <div class="track" id="camTrack"><div class="fill"></div><div class="thumb"></div></div>
+      <button class="mini" id="camUp" aria-label="Camera up">▶</button>
+      <span class="ang"><b id="camAngle">90°</b><small>camera</small></span>
+      <button class="mini wide" id="camCenter">Center</button>
+      <button class="mini wide" id="camSetCenter" title="Point the camera straight ahead with the slider, then tap">Set center</button>
+    </div>
+    <div id="recTag" hidden><i></i><span id="recTime">00:00</span></div>
+  </section>
+
+  <section id="controls">
+    <div class="pad" id="padLeft">
+      <div class="stick" id="stickMove" aria-label="Move: forward, back, strafe left, strafe right">
+        <span class="arrow up"></span><span class="arrow down"></span><span class="arrow left"></span><span class="arrow right"></span>
+        <div class="knob"></div>
+      </div>
+      <p class="cap">Move</p>
+    </div>
+
+    <div class="mid">
+      <button id="estop" aria-pressed="false"><span class="big">STOP</span><span class="sm" id="estopSub">Emergency stop</span></button>
+      <div class="nudges">
+        <button class="mini" id="nudgeL" aria-label="Turn left a little">⟲</button>
+        <button class="mini" id="nudgeF" aria-label="Step forward a little">▲▲</button>
+        <button class="mini" id="nudgeR" aria-label="Turn right a little">⟳</button>
+      </div>
+    </div>
+
+    <div id="autoPanel" class="auto" hidden>
+      <div class="phases" id="phases">
+        <span data-p="SCAN">Scan</span><span data-p="CONFIRM">Confirm</span><span data-p="ALIGN">Align</span><span data-p="APPROACH">Approach</span><span data-p="ARRIVED">Arrived</span>
+      </div>
+      <div class="auto-body">
+        <svg id="covRing" viewBox="0 0 120 120" aria-label="Scan coverage">
+          <g id="covBins"></g>
+          <circle cx="60" cy="60" r="27" fill="var(--panel-solid)" stroke="var(--line)"/>
+          <path id="camWedge" d="" fill="rgba(76,201,240,.28)"/>
+          <g id="carIcon"><rect x="53" y="50" width="14" height="20" rx="4" fill="var(--ink)"/><path d="M60 41 L66 50 L54 50 Z" fill="var(--accent)"/></g>
+          <circle id="tgtDot" cx="60" cy="10" r="4.5" fill="var(--ok)" hidden/>
+        </svg>
+        <div class="auto-info">
+          <p id="autoMsg">Ready to patrol.</p>
+          <div class="kv">
+            <span>Elapsed</span><b id="aElapsed">–</b>
+            <span>Sector</span><b id="aSector">–</b>
+            <span>Covered</span><b id="aResidual">–</b>
+            <span>Detector</span><b id="aDet">–</b>
+            <span>Lights</span><b id="aLights">–</b>
+          </div>
+          <button class="primary" id="btnPatrol">Start patrol</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pad" id="padRight">
+      <div class="stick" id="stickTurn" aria-label="Rotate left or right">
+        <span class="arrow left"></span><span class="arrow right"></span>
+        <div class="knob"></div>
+      </div>
+      <p class="cap">Rotate</p>
+    </div>
+  </section>
+
+  <aside id="sheet" aria-hidden="true">
+    <div class="sheet-head">
+      <nav id="tabs">
+        <button class="on" data-tab="sensors">Sensors</button>
+        <button data-tab="capture">Capture</button>
+        <button data-tab="log">Log</button>
+        <button data-tab="settings">Settings</button>
+      </nav>
+      <button class="icon" id="btnClose" aria-label="Close">✕</button>
+    </div>
+
+    <div class="tab on" id="tab-sensors">
+      <div class="card" id="preflight">
+        <div class="card-h"><b>Preflight check</b><span class="tag" id="tagPre">checking</span></div>
+        <ul class="checks" id="preList"></ul>
+        <small class="muted">Wheels lifted? Tap each and watch the wheels (0.2 s):</small>
+        <div class="pre-wheels">
+          <button class="mini wide" data-pulse="forward">Forward</button>
+          <button class="mini wide" data-pulse="rotate_left">Turn left</button>
+          <button class="mini wide" data-pulse="rotate_right">Turn right</button>
+        </div>
+        <div class="row"><small id="calInfo">Uses the saved real-car values; Calibrate now re-measures (car turns a little on the spot).</small><button class="mini wide" id="btnCal">Calibrate now</button></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><b>Ultrasonic</b><span class="tag" id="tagUs">no data</span></div>
+        <div class="meter"><div class="mfill" id="usFill"></div><i class="mk" style="left:10%" title="15 cm"></i><i class="mk ok" style="left:20%" title="30 cm"></i></div>
+        <div class="row"><span id="usVal">–</span><small>Stop line 30 cm · emergency 15 cm</small></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><b>Camera servo</b><span class="tag live">commanded</span></div>
+          <svg viewBox="0 0 120 70" class="gauge" aria-hidden="true">
+            <path d="M15 62 A45 45 0 0 1 105 62" fill="none" stroke="var(--line)" stroke-width="8" stroke-linecap="round"/>
+            <path id="gArc" d="" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"/>
+            <line id="gNeedle" x1="60" y1="62" x2="60" y2="22" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <div class="row"><span id="servoVal">90°</span><small>35–145° (firmware limit)</small></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><b>Link</b><span class="tag live">measured</span></div>
+          <div class="kv"><span>Command latency</span><b id="kLat">–</b><span>Video</span><b id="kFps">–</b><span>Frame age</span><b id="kAge">–</b></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><b>Line tracker</b><span class="tag" id="tagLine">no data</span></div>
+          <div class="bars"><div><i id="ln0"></i><small>L</small></div><div><i id="ln1"></i><small>M</small></div><div><i id="ln2"></i><small>R</small></div></div>
+          <small class="note">Not used by this project.</small>
+        </div>
+        <div class="card">
+          <div class="card-h"><b>Battery</b><span class="tag" id="tagBat">no data</span></div>
+          <div class="row big"><span id="batVal">–</span></div>
+          <small class="note">The car buzzes when low (manual).</small>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><b>Lights &amp; sound</b><span class="tag" id="tagLights">off</span></div>
+        <div class="lights" id="lightBtns">
+          <button class="mini" data-light="search"><i style="background:#2f6bff"></i>Search</button>
+          <button class="mini" data-light="found"><i style="background:#ffb020"></i>Found</button>
+          <button class="mini" data-light="approach"><i style="background:#00aaff"></i>Approach</button>
+          <button class="mini" data-light="arrived"><i style="background:linear-gradient(90deg,#ff3b3b 50%,#2f6bff 50%)"></i>Arrived</button>
+          <button class="mini" data-light="stopped"><i style="background:#ff5a00"></i>Stopped</button>
+          <button class="mini" data-light="off"><i style="background:#333"></i>Off</button>
+        </div>
+        <label class="set inline"><input type="checkbox" id="setSound" checked><span>Buzzer sound</span></label>
+        <small class="note">Uses the car's own RGB light, logo LEDs and buzzer (firmware v2). Arrived = red/blue + two-tone siren for 3 s, then green.</small>
+      </div>
+      <p class="foot">Readings stay empty until the Uno firmware reports them. The official firmware does not, so nothing here is guessed.</p>
+    </div>
+
+    <div class="tab" id="tab-capture">
+      <div class="card">
+        <div class="card-h"><b>Snapshot</b></div>
+        <button class="primary" id="btnSnap">Save current frame</button>
+        <small class="note" id="snapNote">Saved on the laptop in captures/snapshots.</small>
+      </div>
+      <div class="card">
+        <div class="card-h"><b>Record video</b><span class="tag" id="tagRec">idle</span></div>
+        <button class="primary" id="btnRec">Start recording</button>
+        <small class="note" id="recNote">AVI saved on the laptop in captures/recordings. Use it to collect blur-film data.</small>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-log"><pre id="logBox">–</pre></div>
+
+    <div class="tab" id="tab-settings">
+      <label class="set"><input type="checkbox" id="setInvert"><span>Invert camera direction</span></label>
+      <label class="set"><input type="checkbox" id="setLeft"><span>Swap sticks (left-handed)</span></label>
+      <label class="set"><input type="checkbox" id="setHaptic" checked><span>Vibrate on commands (Android)</span></label>
+      <p class="foot" id="camInfo">–</p>
+      <p class="foot">Speed is fixed by the firmware (75 of 255). Use the small step buttons for precise moves.</p>
+    </div>
+  </aside>
+  <div id="scrim"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

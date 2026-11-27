@@ -13,6 +13,7 @@ __pycache__/
 # 大文件与采集数据：不进仓库（见 docs/WORKFLOW.md 的数据约定）
 models/*.pt
 models/*.onnx
+!models/yolo26n.pt
 captures/
 data/
 datasets/
@@ -20,6 +21,7 @@ runs/
 *.mp4
 *.mov
 *.avi
+!vendor/**/*.mp4
 
 # 本地构建与敏感信息
 build/
@@ -29,8 +31,6 @@ build/
 *.local.json
 wifi_credentials.*
 
-# 厂商原始资料（版权，不重新分发；获取方式见 docs/VENDOR_RESOURCES.md）
-vendor/
-Roboduino-V2/
+# 超过 GitHub 单文件 100 MB 限制或可另行下载的厂商大文件（获取方式见 docs/VENDOR_RESOURCES.md）
 *.STEP
-*.apk
+Arduino-ide*

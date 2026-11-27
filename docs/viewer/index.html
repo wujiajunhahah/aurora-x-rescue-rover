@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roboduino V2 search car · 3D viewer</title>
+<style>
+  :root { --ink:#1d2733; --muted:#5d6b7a; --line:#d6dde4; --panel:#ffffffee; --accent:#1f6feb; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#e9edf1; color:var(--ink);
+    font:14px/1.45 -apple-system, "PingFang SC", "Segoe UI", Roboto, sans-serif; }
+  #stage { position:fixed; inset:0; }
+  #stage canvas { display:block; }
+  #labels { position:fixed; inset:0; pointer-events:none; }
+  .panel { position:fixed; top:16px; left:16px; width:300px; max-height:calc(100% - 32px); overflow:auto;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 14px 10px;
+    backdrop-filter: blur(6px); }
+  .panel h1 { font-size:16px; margin:0 0 2px; font-weight:600; }
+  .panel p.sub { margin:0 0 10px; color:var(--muted); font-size:12px; }
+  .cat { display:flex; align-items:center; gap:8px; padding:5px 0; border-top:1px solid var(--line); cursor:pointer; user-select:none; }
+  .cat:first-of-type { border-top:0; }
+  .cat input { margin:0; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  .cat .name { flex:1; }
+  .cat .count { color:var(--muted); font-size:12px; }
+  .row { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); }
+  .row label { flex:1; }
+  .row input[type=range] { flex:1.4; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:5px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  .hint { color:var(--muted); font-size:12px; margin:8px 0 2px; }
+  #card { position:fixed; right:16px; bottom:16px; width:300px; background:var(--panel); border:1px solid var(--line);
+    border-radius:12px; padding:12px 14px; display:none; backdrop-filter: blur(6px); }
+  #card h2 { font-size:15px; margin:0; font-weight:600; }
+  #card .zh { color:var(--muted); margin-bottom:6px; }
+  #card .meta { color:var(--muted); font-size:12px; }
+  #card .role { margin-top:6px; }
+  .tag { position:absolute; transform:translate(10px,-50%); white-space:nowrap; font-size:12px; background:#fffffff0;
+    border:1px solid var(--line); border-radius:6px; padding:2px 7px; color:var(--ink); }
+  .tag b { font-weight:600; }
+  .tag::before { content:""; position:absolute; left:-10px; top:50%; width:8px; height:8px; margin-top:-4px; border-radius:50%; background:var(--accent); }
+  #msg { position:fixed; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; }
+  #msg div { max-width:520px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  code { background:#f1f4f7; padding:1px 5px; border-radius:4px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+
+<div class="panel" id="panel">
+  <h1>Roboduino V2 search car</h1>
+  <p class="sub">Interactive 3D model · drag to rotate, scroll to zoom, right-drag to pan</p>
+  <div id="cats"></div>
+  <div class="row"><label for="annot">Sensor &amp; role tags</label><input id="annot" type="checkbox" checked></div>
+  <div class="row"><label for="film">Blur film (illustrative)</label><input id="film" type="checkbox"></div>
+  <div class="row"><label for="explode">Explode</label><input id="explode" type="range" min="0" max="1" step="0.01" value="0"></div>
+  <div class="row"><label for="spin">Auto-rotate</label><input id="spin" type="checkbox" checked></div>
+  <div class="row"><button id="reset">Reset view</button><button id="all">Show all</button></div>
+  <p class="hint">Click a part for details. Dragging stops the auto-rotation.</p>
+</div>
+
+<div id="card"></div>
+<div id="msg"><div id="msgbody"></div></div>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+// ---- 部件分组（G## 来自 tools/step_to_glb.py 的稳定编号；名称是根据位置、尺寸和装配名推断的） ----
+const CATS = {
+  vision:   { name: "Vision",                  color: "#1f6feb" },
+  sensing:  { name: "Distance & line sensing", color: "#d97706" },
+  compute:  { name: "Control & power",         color: "#7c3aed" },
+  drive:    { name: "Drive train",             color: "#0f9d58" },
+  body:     { name: "Chassis & plates",        color: "#64748b" },
+  hardware: { name: "Screws & standoffs",      color: "#94a3b8" },
+};
+const G = {
+  G00: ["WiFi camera (ESP32-S3)", "WiFi 摄像头", "vision",
+        "Main sensor. Measured 320x240 at about 6.6 fps over the car's own hotspot."],
+  G01: ["Camera bracket", "摄像头支架", "vision"],
+  G02: ["Servo arm", "舵机摆臂", "vision"],
+  G22: ["9G servo", "9G 舵机", "vision", "Turns the camera on its mount (direction not confirmed). Firmware limits it to 35-145 degrees."],
+  G05: ["3-way line tracker", "三路巡线模块", "sensing", "Not used in this project."],
+  G15: ["Ultrasonic mount", "超声波支架", "sensing"],
+  G16: ["Ultrasonic sensor", "超声波模块", "sensing",
+        "Planned: close-range emergency stop and stop-distance check, handled on the Uno."],
+  G17: ["Ultrasonic 3D-printed part", "超声波 3D 打印件", "sensing"],
+  G04: ["Arduino Uno", "Arduino Uno 主板", "compute", "Runs the motion firmware. Planned: timeout stop and ultrasonic stop."],
+  G06: ["Robot driver board", "机器人驱动板", "compute", "Drives the motors and servo over I2C."],
+  G23: ["7.4 V battery pack", "7.4V 电池组", "compute", "Use only the official charger."],
+  G24: ["Battery pad", "电池垫片", "body"],
+  G03: ["Adapter plate", "转接板（钣金）", "body"],
+  G09: ["Chassis", "底盘车体", "body"],
+  G12: ["Battery cover plate", "电池盖板", "body"],
+  G21: ["LED strip plate", "灯带固定板", "body"],
+  G10: ["Gear motors (TT)", "TT 减速电机", "drive", "Four motors, no encoders: rotation is open-loop."],
+  G11: ["Motor couplers", "TT 转接轴", "drive"],
+  G13: ["Mecanum wheels, type L", "麦克纳姆轮 L 型", "drive", "Used for in-place rotation and forward motion."],
+  G14: ["Mecanum wheels, type R", "麦克纳姆轮 R 型", "drive", "Used for in-place rotation and forward motion."],
+  G07: ["Screws M3x6", "螺丝 M3×6", "hardware"],
+  G08: ["Screws M2.5x5", "螺丝 M2.5×5", "hardware"],
+  G18: ["Standoffs M2", "铜柱 M2", "hardware"],
+  G19: ["Standoffs M2.5x20", "铜柱 M2.5×20", "hardware"],
+  G20: ["Standoffs M2.5x7", "铜柱 M2.5×7", "hardware"],
+  G25: ["Screws M1.6x3", "螺丝 M1.6×3", "hardware"],
+  G26: ["Screws M2x4", "螺丝 M2×4", "hardware"],
+  G27: ["Screws M3x25", "螺丝 M3×25", "hardware"],
+  G28: ["Lock nuts M3", "M3 螺母", "hardware"],
+  G29: ["Tapping screws ST1.5x5", "自攻螺丝 ST1.5×5", "hardware"],
+  G30: ["Screws M3x20", "螺丝 M3×20", "hardware"],
+};
+// 标签：[组, 英文, 方向偏移]
+const TAGS = [
+  ["G00", "Camera · main vision sensor"], ["G16", "Ultrasonic · distance"], ["G05", "Line tracker · unused"],
+  ["G04", "Arduino Uno"], ["G06", "Driver board"], ["G23", "7.4 V battery"], ["G13", "Mecanum wheel"],
+];
+
+// ---- 场景 ----
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+stage.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer({ element: document.getElementById("labels") });
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#e9edf1");
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(0.5, 1, -0.6); scene.add(key);
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 20);
+const HOME = new THREE.Vector3(0.36, 0.26, -0.40), TARGET = new THREE.Vector3(0, 0.06, 0);
+camera.position.copy(HOME);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(TARGET); controls.enableDamping = true; controls.minDistance = 0.12; controls.maxDistance = 1.5;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.9; controls.maxPolarAngle = Math.PI * 0.55;
+controls.addEventListener("start", () => { controls.autoRotate = false; spin.checked = false; });
+
+const grid = new THREE.GridHelper(1.2, 24, 0xb5c0cb, 0xcfd7de); grid.material.transparent = true; grid.material.opacity = 0.7;
+scene.add(grid);
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); labelRenderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+// ---- 载入模型 ----
+const carRoot = new THREE.Group();     // STEP 为 Z 向上，这里转成 Y 向上
+carRoot.rotation.x = -Math.PI / 2;
+scene.add(carRoot);
+const groups = {};                     // gid -> { meshes:[], base:Map, tris, cat }
+const tagObjs = [];
+let film = null;
+
+function showMessage(html) {
+  document.getElementById("msgbody").innerHTML = html;
+  document.getElementById("msg").style.display = "flex";
+}
+
+new GLTFLoader().load("./car.glb", (gltf) => {
+  carRoot.add(gltf.scene);
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const gid = (o.name.match(/^G\d\d/) || [])[0];
+    if (!gid) return;
+    const g = groups[gid] || (groups[gid] = { meshes: [], base: new Map(), tris: 0, cat: (G[gid] || [])[2] || "hardware" });
+    g.meshes.push(o);
+    g.base.set(o, o.position.clone());
+    g.tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    o.material = o.material.clone();
+    o.material.side = THREE.DoubleSide;
+    o.userData.gid = gid;
+  });
+  // 居中并落地：以车体包围盒为准
+  carRoot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(carRoot);
+  const c = box.getCenter(new THREE.Vector3());
+  carRoot.position.set(-c.x, -box.min.y, -c.z);
+  carRoot.updateMatrixWorld(true);
+  buildCats(); buildTags(); buildFilm(); setExplode(0);
+}, undefined, (err) => {
+  console.error(err);
+  showMessage("<b>Could not load car.glb.</b><br>Browsers block local files opened by double-click. " +
+    "Run <code>./tools/serve_viewer.sh</code> and open <code>http://localhost:8000</code>.");
+});
+
+// ---- 分类面板 ----
+function buildCats() {
+  const host = document.getElementById("cats");
+  for (const [id, cat] of Object.entries(CATS)) {
+    const count = Object.values(groups).filter((g) => g.cat === id).reduce((s, g) => s + g.meshes.length, 0);
+    const row = document.createElement("label");
+    row.className = "cat";
+    row.innerHTML = `<input type="checkbox" checked data-cat="${id}"><span class="dot" style="background:${cat.color}"></span>` +
+      `<span class="name">${cat.name}</span><span class="count">${count}</span>`;
+    host.appendChild(row);
+    row.querySelector("input").addEventListener("change", (e) => {
+      for (const g of Object.values(groups)) if (g.cat === id) g.meshes.forEach((m) => (m.visible = e.target.checked));
+      updateTags();
+    });
+  }
+}
+document.getElementById("all").onclick = () => {
+  document.querySelectorAll("#cats input").forEach((i) => (i.checked = true));
+  Object.values(groups).forEach((g) => g.meshes.forEach((m) => (m.visible = true)));
+  updateTags();
+};
+
+// ---- 标签 ----
+function groupCenter(gid) {
+  const g = groups[gid]; if (!g) return null;
+  const box = new THREE.Box3();
+  g.meshes.forEach((m) => { m.updateWorldMatrix(true, false); box.expandByObject(m); });
+  return box.getCenter(new THREE.Vector3());
+}
+function buildTags() {
+  for (const [gid, text] of TAGS) {
+    const el = document.createElement("div");
+    el.className = "tag"; el.innerHTML = `<b>${text.split(" · ")[0]}</b>${text.includes(" · ") ? " · " + text.split(" · ")[1] : ""}`;
+    const obj = new CSS2DObject(el);
+    obj.userData.gid = gid;
+    scene.add(obj); tagObjs.push(obj);
+  }
+  updateTags();
+}
+function updateTags() {
+  const on = document.getElementById("annot").checked;
+  for (const t of tagObjs) {
+    const g = groups[t.userData.gid];
+    const c = groupCenter(t.userData.gid);
+    if (c) t.position.copy(c);
+    t.visible = on && !!g && g.meshes.some((m) => m.visible);
+  }
+}
+document.getElementById("annot").onchange = updateTags;
+
+// ---- 模糊膜（示意位置：摄像头镜头前方） ----
+function buildFilm() {
+  const g = groups.G00; if (!g) return;
+  const box = new THREE.Box3(); g.meshes.forEach((m) => box.expandByObject(m));
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  // 车头朝 -Z（旋转后）；膜放在摄像头前面 6 mm
+  film = new THREE.Mesh(
+    new THREE.PlaneGeometry(Math.max(s.x, 0.04) * 0.95, Math.max(s.y, 0.03) * 0.95),
+    new THREE.MeshPhysicalMaterial({ color: 0xf4f7fa, transparent: true, opacity: 0.55, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false })
+  );
+  film.position.set(c.x, c.y, box.min.z - 0.006);
+  film.visible = false; film.userData.base = film.position.clone();
+  scene.add(film);
+}
+document.getElementById("film").onchange = (e) => { if (film) film.visible = e.target.checked; };
+
+// ---- 爆炸视图：按分类沿不同方向移开 ----
+const DIR = { vision: [0, 1, 0], sensing: [0, 0.3, -1], compute: [0, 0.7, 0], drive: [0, -1, 0], body: [0, -0.35, 0], hardware: [0, 0, 0] };
+const SCALE = 0.07;
+function setExplode(t) {
+  const inv = new THREE.Matrix4().copy(carRoot.matrixWorld).invert();
+  for (const g of Object.values(groups)) {
+    const d = new THREE.Vector3(...DIR[g.cat]).multiplyScalar(t * SCALE);   // 世界坐标位移
+    const local = d.clone().transformDirection(inv).multiplyScalar(d.length());  // 转到车体局部
+    for (const m of g.meshes) m.position.copy(g.base.get(m)).add(local);
+  }
+  if (film) film.position.copy(film.userData.base).add(new THREE.Vector3(0, 1, 0).multiplyScalar(t * SCALE)).add(new THREE.Vector3(0, 0, -t * SCALE * 0.3));
+  carRoot.updateMatrixWorld(true);
+  updateTags();
+}
+document.getElementById("explode").oninput = (e) => setExplode(Number(e.target.value));
+
+// ---- 交互：悬停高亮、点击详情 ----
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let hover = null, picked = null;
+function setGlow(gid, on, strong) {
+  const g = groups[gid]; if (!g) return;
+  for (const m of g.meshes) {
+    m.material.emissive = new THREE.Color(on ? (strong ? 0x2f6fed : 0x4c7fe0) : 0x000000);
+    m.material.emissiveIntensity = on ? (strong ? 0.55 : 0.3) : 0;
+  }
+}
+function pick(ev) {
+  mouse.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const meshes = []; Object.values(groups).forEach((g) => g.meshes.forEach((m) => m.visible && meshes.push(m)));
+  const hit = ray.intersectObjects(meshes, false)[0];
+  return hit ? hit.object.userData.gid : null;
+}
+renderer.domElement.addEventListener("pointermove", (ev) => {
+  if (ev.buttons) return;
+  const gid = pick(ev);
+  if (gid === hover) return;
+  if (hover && hover !== picked) setGlow(hover, false);
+  hover = gid;
+  if (hover && hover !== picked) setGlow(hover, true, false);
+  renderer.domElement.style.cursor = hover ? "pointer" : "default";
+});
+let down = null;
+renderer.domElement.addEventListener("pointerdown", (ev) => (down = [ev.clientX, ev.clientY]));
+renderer.domElement.addEventListener("pointerup", (ev) => {
+  if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
+  const gid = pick(ev);
+  if (picked) setGlow(picked, false);
+  picked = gid;
+  if (picked) setGlow(picked, true, true);
+  showCard(picked);
+});
+function showCard(gid) {
+  const card = document.getElementById("card");
+  if (!gid) { card.style.display = "none"; return; }
+  const [en, zh, cat, role] = G[gid] || [gid, "", "hardware"];
+  const g = groups[gid];
+  card.innerHTML = `<h2>${en}</h2><div class="zh">${zh}</div>` +
+    `<div class="meta">${CATS[cat].name} · ${g.meshes.length} piece${g.meshes.length > 1 ? "s" : ""} · ${Math.round(g.tris).toLocaleString()} triangles</div>` +
+    (role ? `<div class="role">${role}</div>` : "");
+  card.style.display = "block";
+}
+
+// ---- 其他控件 ----
+const spin = document.getElementById("spin");
+spin.onchange = () => (controls.autoRotate = spin.checked);
+document.getElementById("reset").onclick = () => { camera.position.copy(HOME); controls.target.copy(TARGET); controls.autoRotate = spin.checked; };
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+});
+window.__viewer = { scene, groups, camera, controls, renderer };   // 便于调试
+</script>
+</body>
+</html>

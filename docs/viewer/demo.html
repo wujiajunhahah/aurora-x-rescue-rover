@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search car · final demo simulation</title>
+<style>
+  :root { --ink:#14202c; --muted:#5d6b7a; --line:#d3dbe3; --panel:#ffffffee;
+    --search:#d97706; --align:#7c3aed; --approach:#1f6feb; --arrived:#0f9d58; --fault:#d92d20; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#e9edf1; color:var(--ink);
+    font:14px/1.4 -apple-system, "PingFang SC", "Segoe UI", Roboto, sans-serif; }
+  #stage { position:fixed; left:0; right:0; top:0; bottom:300px; }
+  .panel { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:12px; backdrop-filter:blur(6px); }
+  #hud { top:14px; left:14px; width:330px; padding:12px 14px; }
+  #hud h1 { font-size:15px; margin:0 0 8px; font-weight:600; }
+  #steps { display:flex; gap:6px; margin-bottom:8px; }
+  .step { flex:1; text-align:center; padding:6px 2px; border-radius:8px; border:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.25; }
+  .step b { display:block; font-size:12px; font-weight:600; }
+  .step.on { color:#fff; border-color:transparent; }
+  .step[data-s=SEARCH].on { background:var(--search); } .step[data-s=ALIGN].on { background:var(--align); }
+  .step[data-s=APPROACH].on { background:var(--approach); } .step[data-s=ARRIVED].on { background:var(--arrived); }
+  #note { min-height:36px; color:var(--ink); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin-top:6px; font-size:12px; color:var(--muted); }
+  .kv span:nth-child(even) { color:var(--ink); }
+  #sonar { position:relative; height:10px; background:#e8edf2; border-radius:5px; margin-top:8px; overflow:hidden; }
+  #sonarfill { position:absolute; left:0; top:0; bottom:0; background:var(--approach); width:0; transition:width .12s; }
+  .mark { position:absolute; top:0; bottom:0; width:2px; }
+  #fault { position:fixed; bottom:312px; left:50%; transform:translateX(-50%); z-index:5; white-space:nowrap; background:var(--fault); color:#fff; border-radius:10px;
+    padding:8px 16px; font-weight:600; display:none; }
+  #ctrl { top:14px; right:14px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; width:230px; }
+  #ctrl .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  button { font:inherit; font-size:13px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:5px 9px; cursor:pointer; color:var(--ink); }
+  button:hover { border-color:var(--approach); color:var(--approach); }
+  button.act { background:var(--approach); border-color:var(--approach); color:#fff; }
+  #ctrl label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  #dock { position:fixed; left:0; right:0; bottom:0; height:300px; background:#f6f8fa; border-top:1px solid var(--line);
+    display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 12px 6px; }
+  .scrs { display:flex; gap:14px; }
+  .scr { width:min(300px, calc(50vw - 20px)); }
+  .scr .cap { font-size:12px; color:var(--muted); margin-bottom:4px; display:flex; justify-content:space-between; }
+  .view { position:relative; width:100%; aspect-ratio:4/3; overflow:hidden; border-radius:6px; background:#222; }
+  .view canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #raw { filter:blur(3.6px) contrast(.82) brightness(1.02) saturate(.8); transform:scale(1.05); }
+  #enh { filter:blur(2.6px) url(#enhance); transform:scale(1.05); }
+  #ov { z-index:2; }
+  #foot { font-size:11px; color:var(--muted); text-align:center; max-width:640px; }
+  @media (max-width:760px) {
+    #hud { width:min(300px, 58vw); padding:8px 10px; } #hud h1 { font-size:13px; margin-bottom:6px; }
+    .step { font-size:10px; padding:4px 1px; } .step b { font-size:10px; } #note { font-size:12px; min-height:30px; }
+    .kv { display:none; } #ctrl { width:34vw; padding:8px; } #ctrl button { padding:4px 6px; font-size:12px; }
+    .cap { font-size:11px; } #foot { font-size:10px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="enhance" color-interpolation-filters="sRGB">
+    <feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/>
+    <feComponentTransfer><feFuncR type="linear" slope="1.2" intercept="-0.12"/><feFuncG type="linear" slope="1.2" intercept="-0.12"/><feFuncB type="linear" slope="1.2" intercept="-0.12"/></feComponentTransfer>
+  </filter>
+</svg>
+<div id="stage"></div>
+
+<div id="hud" class="panel">
+  <h1>Search car · final demo (simulation)</h1>
+  <div id="steps">
+    <div class="step" data-s="SEARCH"><b>Searching</b>搜索中</div>
+    <div class="step" data-s="ALIGN"><b>Aligning</b>对准中</div>
+    <div class="step" data-s="APPROACH"><b>Approaching</b>靠近中</div>
+    <div class="step" data-s="ARRIVED"><b>Arrived</b>已到达</div>
+  </div>
+  <div id="note">Starting…</div>
+  <div class="kv">
+    <span>Confirm frames</span><span id="kConfirm">0 / 3</span>
+    <span>Target offset</span><span id="kOff">–</span>
+    <span>Ultrasonic</span><span id="kSonar">–</span>
+    <span>Camera frame</span><span id="kFrame">#0 · 6.6 fps</span>
+  </div>
+  <div id="sonar"><div id="sonarfill"></div><div class="mark" id="mStop" style="background:#0f9d58"></div><div class="mark" id="mEmerg" style="background:#d92d20"></div></div>
+</div>
+<div id="fault">STOPPED · safety stop</div>
+
+<div id="ctrl" class="panel">
+  <div class="row"><button id="bReplay">Replay</button><button id="bObst">Obstacle test</button><button id="bLose">Remove target</button></div>
+  <div class="row"><button data-cam="over" class="act">Overview</button><button data-cam="chase">Chase</button><button data-cam="top">Top</button></div>
+  <div class="row"><label>Speed <input id="speed" type="range" min="0.5" max="4" step="0.5" value="1"></label><span id="speedv" style="font-size:12px">1×</span></div>
+  <label><input id="loop" type="checkbox" checked> Loop automatically</label>
+</div>
+
+<div id="dock">
+  <div class="scrs">
+    <div class="scr"><div class="cap"><span>Raw · blur film</span><span>left screen</span></div>
+      <div class="view"><canvas id="raw" width="320" height="240"></canvas></div></div>
+    <div class="scr"><div class="cap"><span>Enhanced + detection</span><span>right screen</span></div>
+      <div class="view"><canvas id="enh" width="320" height="240"></canvas><canvas id="ov" width="320" height="240"></canvas></div></div>
+  </div>
+  <div id="foot">Illustrative simulation of the planned behaviour. Detection boxes, offsets and the enhanced view are simulated, not real model output. The 30 cm stop distance is an example setting.</div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+// ---------- 参数（示意值） ----------
+const P = { stopDist: 0.30, emerg: 0.15, confirmN: 3, frameDt: 0.15, deadband: 0.12, realign: 0.25,
+  searchStep: THREE.MathUtils.degToRad(12), fwdStep: 0.08, wheelR: 0.03, halfTrack: 0.065,
+  frontOffset: 0.095, targetR: 0.055, camH: 0.10, camFwd: 0.07, vfov: 46, arena: 1.2 };
+const ASPECT = 4 / 3, HFOV = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(P.vfov / 2)) * ASPECT);
+const $ = (id) => document.getElementById(id);
+
+// ---------- 场景 ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+$("stage").appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#dfe6ec");
+scene.fog = new THREE.Fog("#dfe6ec", 6, 14);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(1.6, 3, 1.2); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 8 });
+sun.shadow.bias = -0.0004; scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 40);
+camera.layers.enable(1);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49; controls.minDistance = 0.4; controls.maxDistance = 7;
+const VIEWS = { over: [new THREE.Vector3(1.5, 1.25, 1.9), new THREE.Vector3(0, 0.05, 0.05)] };
+camera.position.copy(VIEWS.over[0]); controls.target.copy(VIEWS.over[1]);
+let camMode = "over";
+
+// 地面与限定区域
+function floorTexture() {
+  const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d");
+  g.fillStyle = "#eef1f4"; g.fillRect(0, 0, 512, 512);
+  g.strokeStyle = "#dde3e9"; g.lineWidth = 1;
+  for (let i = 0; i <= 512; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.moveTo(0, i); g.lineTo(512, i); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.95 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const tapeMat = new THREE.MeshBasicMaterial({ color: 0xf2b705 });
+for (const [x, z, w, d] of [[0, -P.arena, 2 * P.arena + 0.04, 0.04], [0, P.arena, 2 * P.arena + 0.04, 0.04], [-P.arena, 0, 0.04, 2 * P.arena], [P.arena, 0, 0.04, 2 * P.arena]]) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), tapeMat); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.002, z); scene.add(m);
+}
+
+// 目标（木质关节假人，约 44 cm 高，带支撑杆和圆底座）、干扰物、障碍物
+function mannequin() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xe9cfa3, roughness: 0.55 });
+  const joint = new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: 0.6 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.25, metalness: 0.9 });
+  const blob = (sx, sy, sz, mat = wood) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), mat); m.scale.set(sx, sy, sz); return m; };
+  const ball = (r) => new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), joint);
+  // 一条肢体：每节从关节向下（-y）伸出，rx 正值向后摆、rz 正值向 +x 张开
+  function limb(parent, at, segs) {
+    let host = parent, pos = at;
+    for (const { len, r, rx = 0, rz = 0 } of segs) {
+      const piv = new THREE.Group(); piv.position.copy(pos); piv.rotation.set(rx, 0, rz); host.add(piv);
+      piv.add(ball(r * 1.15));
+      const seg = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(len - 2 * r, 0.001), 6, 14), wood);
+      seg.position.y = -len / 2; piv.add(seg);
+      host = piv; pos = new THREE.Vector3(0, -len, 0);
+    }
+    return host;
+  }
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.018, 40), wood); base.position.y = 0.009;
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.2, 8), metal); rod.position.y = 0.118;
+  const pelvis = blob(0.042, 0.032, 0.03); pelvis.position.y = 0.222;
+  const waist = blob(0.026, 0.022, 0.022, joint); waist.position.y = 0.255;
+  const chest = blob(0.048, 0.062, 0.03); chest.position.y = 0.315;
+  const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.014, 4, 10), wood); neck.position.y = 0.382;
+  const head = blob(0.025, 0.036, 0.029); head.position.set(0, 0.418, 0.003);
+  g.add(base, rod, pelvis, waist, chest, neck, head);
+  // 迈步姿势：右腿在前、左腿在后弯膝；手臂与腿反向摆
+  limb(g, new THREE.Vector3(-0.022, 0.205, 0), [{ len: 0.095, r: 0.012, rx: -0.38 }, { len: 0.09, r: 0.01, rx: 0.32 }, { len: 0.02, r: 0.009, rx: -1.3 }]);
+  limb(g, new THREE.Vector3(0.022, 0.205, 0), [{ len: 0.095, r: 0.012, rx: 0.3 }, { len: 0.09, r: 0.01, rx: 0.75 }, { len: 0.02, r: 0.009, rx: -1.6 }]);
+  limb(g, new THREE.Vector3(-0.054, 0.355, 0), [{ len: 0.078, r: 0.01, rx: 0.3, rz: -0.18 }, { len: 0.07, r: 0.0085, rx: -0.25 }, { len: 0.028, r: 0.008 }]);
+  limb(g, new THREE.Vector3(0.054, 0.355, 0), [{ len: 0.078, r: 0.01, rx: -0.3, rz: 0.75 }, { len: 0.07, r: 0.0085, rx: -0.35 }, { len: 0.028, r: 0.008 }]);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+  return g;
+}
+const target = mannequin(); scene.add(target);
+const distractors = [];
+function addBox(w, h, d, color) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.7 })); m.position.y = h / 2; m.castShadow = m.receiveShadow = true; scene.add(m); distractors.push({ obj: m, r: Math.hypot(w, d) / 2 }); return m; }
+function addCyl(r, h, color) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 28), new THREE.MeshStandardMaterial({ color, roughness: 0.6 })); m.position.y = h / 2; m.castShadow = m.receiveShadow = true; scene.add(m); distractors.push({ obj: m, r }); return m; }
+const dBox = addBox(0.16, 0.16, 0.16, 0x6b7a8a), dCyl = addCyl(0.07, 0.26, 0x3a9d5d), dBox2 = addBox(0.22, 0.1, 0.12, 0xb8a47a);
+const crate = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0xffc400, roughness: 0.6 }));
+crate.position.y = 0.1; crate.castShadow = true; crate.visible = false; scene.add(crate);
+
+// 小车：整体 car（位姿）+ carRoot（STEP 的 Z 向上转成 Y 向上）
+const car = new THREE.Group(); scene.add(car);
+const carRoot = new THREE.Group(); carRoot.rotation.x = -Math.PI / 2; car.add(carRoot);
+const wheels = [];   // {pivot, side}
+const camObj = new THREE.PerspectiveCamera(P.vfov, ASPECT, 0.03, 8);
+camObj.layers.set(0); camObj.position.set(0, P.camH, -P.camFwd); camObj.rotation.x = THREE.MathUtils.degToRad(-6);
+car.add(camObj);
+let carReady = false;
+
+new GLTFLoader().load("./car.glb", (gltf) => {
+  const root = gltf.scene; carRoot.add(root);
+  const wheelMeshes = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.material = o.material.clone(); o.material.side = THREE.DoubleSide;
+    o.layers.set(1);
+    const m = o.name.match(/^(G\d\d)\|(\d+)/);
+    if (m && (m[1] === "G13" || m[1] === "G14")) { (wheelMeshes.get(m[2]) || wheelMeshes.set(m[2], []).get(m[2])).push(o); }
+  });
+  const whole = new THREE.Box3().setFromObject(root); const cx = (whole.min.x + whole.max.x) / 2;
+  for (const meshes of wheelMeshes.values()) {                // 每个叶子零件是一个轮子：建枢轴以便滚动
+    const b = new THREE.Box3(); meshes.forEach((m) => { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox); });
+    const c = b.getCenter(new THREE.Vector3()); const pivot = new THREE.Object3D(); pivot.position.copy(c); root.add(pivot);
+    meshes.forEach((m) => { pivot.add(m); m.position.sub(c); });
+    wheels.push({ pivot, side: c.x > cx ? 1 : -1 });
+  }
+  carRoot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(carRoot); const c = box.getCenter(new THREE.Vector3());
+  carRoot.position.set(-c.x, -box.min.y, -c.z);
+  carReady = true; startRun();
+}, undefined, (e) => { console.error(e); $("note").innerHTML = "Could not load car.glb. Run <code>./tools/serve_viewer.sh</code> and open <code>http://localhost:8000/demo.html</code>."; });
+
+// ---------- 小车运动与传感 ----------
+const fwdVec = () => new THREE.Vector3(-Math.sin(car.rotation.y), 0, -Math.cos(car.rotation.y));
+const rightVec = () => new THREE.Vector3(Math.cos(car.rotation.y), 0, -Math.sin(car.rotation.y));
+function applyMotion(dF, dYaw) {
+  car.position.addScaledVector(fwdVec(), dF); car.rotation.y += dYaw;
+  const r = P.wheelR, h = P.halfTrack;
+  for (const w of wheels) w.pivot.rotation.x -= (dF + w.side * dYaw * h) / r;   // 右侧轮在左转（yaw>0）时前进
+}
+function toTarget() { const v = target.position.clone().sub(car.position); v.y = 0; return v; }
+function bearingTo(v) { return Math.atan2(v.dot(rightVec()), v.dot(fwdVec())); }       // 正：目标在右侧
+function sonar() {                                                                     // 前方 ±15° 锥内最近物体的表面距离
+  const f = fwdVec(); let best = Infinity;
+  const objs = [{ p: target.position, r: P.targetR, on: target.visible }, ...distractors.map((d) => ({ p: d.obj.position, r: d.r, on: true })), { p: crate.position, r: 0.1, on: crate.visible }];
+  for (const o of objs) {
+    if (!o.on) continue; const v = o.p.clone().sub(car.position); v.y = 0; const a = v.dot(f);
+    if (a <= 0 || Math.abs(Math.atan2(v.dot(rightVec()), a)) > THREE.MathUtils.degToRad(15)) continue;
+    best = Math.min(best, v.length() - o.r - P.frontOffset);
+  }
+  return Math.max(best, 0);
+}
+
+// ---------- 动作执行器（脉冲式运动） ----------
+let cur = null, moving = false, simT = 0, frameAcc = 0, frameNo = 0, speed = 1;
+const ease = (t) => t * t * (3 - 2 * t);
+function act(kind, total, dur, drift = 0) { return new Promise((res) => { cur = { kind, total, dur, t: 0, prev: 0, drift, res }; }); }
+function stepAction(dt) {
+  if (!cur) { moving = false; return; }
+  moving = cur.kind !== "wait"; cur.t += dt;
+  const p = ease(Math.min(cur.t / cur.dur, 1)), dp = p - cur.prev; cur.prev = p;
+  if (cur.kind === "rot") applyMotion(0, cur.total * dp);
+  else if (cur.kind === "fwd") {
+    applyMotion(cur.total * dp, cur.drift * dp);
+    if (sonar() < P.emerg) { const r = cur.res; cur = null; moving = false; r("estop"); return; }
+  }
+  if (cur.t >= cur.dur) { const r = cur.res; cur = null; moving = false; r("ok"); }
+}
+
+// ---------- 感知（模拟）：每 0.15 s 一帧，约 6.6 fps ----------
+const occRay = new THREE.Raycaster(), camPos = new THREE.Vector3(), tgtPos = new THREE.Vector3();
+function occluded() {
+  camObj.getWorldPosition(camPos); tgtPos.copy(target.position); tgtPos.y = 0.25;
+  const dir = tgtPos.clone().sub(camPos), len = dir.length(); occRay.set(camPos, dir.normalize()); occRay.far = len;
+  const blockers = [crate, ...distractors.map((d) => d.obj)].filter((o) => o.visible);
+  return occRay.intersectObjects(blockers, false).length > 0;
+}
+const perc = { visible: false, bearing: 0, e: 0, dist: 0, confirm: 0, lost: 0, conf: 0.8 };
+function perceive() {
+  frameNo++;
+  const v = toTarget(), b = bearingTo(v), dist = v.length();
+  const inFov = target.visible && !occluded() && Math.abs(b) < HFOV / 2 - 0.06 && dist > 0.2 && dist < 2.6 && v.dot(fwdVec()) > 0;
+  perc.visible = inFov; perc.bearing = b; perc.e = b / (HFOV / 2); perc.dist = dist;
+  if (!moving) { if (inFov) { perc.confirm = Math.min(P.confirmN, perc.confirm + 1); perc.lost = 0; } else { perc.confirm = 0; perc.lost++; } }
+  perc.conf = THREE.MathUtils.clamp(0.62 + 0.3 * (1 - Math.min(dist, 2) / 2) - 0.12 * Math.abs(perc.e) + (Math.sin(frameNo * 1.7) * 0.02), 0.5, 0.96);
+  drawScreens();
+}
+
+// ---------- 车载视图（左：原始糊画面；右：增强画面 + 检测框） ----------
+const ob = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true }); ob.setSize(320, 240, false); ob.setPixelRatio(1);
+const rawC = $("raw"), enhC = $("enh"), ovC = $("ov"), rawG = rawC.getContext("2d"), enhG = enhC.getContext("2d"), ovG = ovC.getContext("2d");
+const corners = Array.from({ length: 8 }, () => new THREE.Vector3());
+function drawScreens() {
+  if (!carReady) return;
+  scene.updateMatrixWorld(true); ob.render(scene, camObj);
+  rawG.drawImage(ob.domElement, 0, 0); enhG.drawImage(ob.domElement, 0, 0);
+  ovG.clearRect(0, 0, 320, 240);
+  if (perc.visible) {
+    const bx = new THREE.Box3().setFromObject(target); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, i = 0;
+    for (const x of [bx.min.x, bx.max.x]) for (const y of [bx.min.y, bx.max.y]) for (const z of [bx.min.z, bx.max.z]) {
+      corners[i].set(x, y, z).project(camObj); const px = (corners[i].x * 0.5 + 0.5) * 320, py = (-corners[i].y * 0.5 + 0.5) * 240;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); i++;
+    }
+    const ok = perc.confirm >= P.confirmN; ovG.lineWidth = 2; ovG.strokeStyle = ok ? "#27d17f" : "#ffc233"; ovG.setLineDash(ok ? [] : [6, 4]);
+    ovG.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    ovG.setLineDash([]); ovG.font = "bold 12px sans-serif"; const txt = ok ? `person ${perc.conf.toFixed(2)}` : `candidate ${perc.confirm}/${P.confirmN}`;
+    const tw = ovG.measureText(txt).width + 8; ovG.fillStyle = ok ? "#27d17f" : "#ffc233"; ovG.fillRect(x0, Math.max(0, y0 - 16), tw, 16);
+    ovG.fillStyle = "#06210f"; ovG.fillText(txt, x0 + 4, Math.max(12, y0 - 4));
+  }
+  if (moving) { ovG.fillStyle = "rgba(0,0,0,.45)"; ovG.fillRect(4, 4, 62, 16); ovG.fillStyle = "#fff"; ovG.font = "11px sans-serif"; ovG.fillText("MOVING", 10, 16); }
+  $("kFrame").textContent = `#${frameNo} · 6.6 fps`;
+}
+
+// ---------- 状态机（对应 docs/ARCHITECTURE.md 的方案） ----------
+let runId = 0, state = "SEARCH", faulted = false;
+const rnd = (a, b) => a + Math.random() * (b - a);
+function setState(s, note) {
+  state = s;
+  document.querySelectorAll(".step").forEach((el) => el.classList.toggle("on", el.dataset.s === s));
+  if (note) $("note").textContent = note;
+}
+function showFault(msg) { faulted = true; const f = $("fault"); f.textContent = msg; f.style.display = "block"; }
+const alive = (id) => id === runId;
+
+function resetWorld() {
+  cur = null; moving = false; faulted = false; $("fault").style.display = "none"; crate.visible = false; target.visible = true;
+  perc.confirm = 0; perc.lost = 0; perc.visible = false; wheels.forEach((w) => (w.pivot.rotation.x = 0));
+  const place = (obj, x, z) => obj.position.set(x, obj.position.y, z);
+  // 小车从 +Z 一侧出发，目标在对面区域内；起始朝向让目标落在视野之外（需要搜索）
+  const sx = rnd(-0.3, 0.3), sz = 0.8; car.position.set(sx, 0, sz);
+  const tx = rnd(-0.55, 0.55), tz = rnd(-0.75, -0.35); target.position.set(tx, 0, tz);
+  const toT = Math.atan2(-(tx - sx), -(tz - sz));              // 朝向目标所需的 yaw
+  const off = THREE.MathUtils.degToRad(rnd(95, 150)) * (Math.random() < 0.5 ? 1 : -1);
+  car.rotation.y = toT + off;
+  place(dBox, tx + rnd(0.35, 0.5) * (Math.random() < .5 ? 1 : -1), tz + rnd(0.3, 0.5));
+  place(dCyl, sx + rnd(-0.9, -0.6), rnd(-0.1, 0.3)); place(dBox2, sx + rnd(0.6, 0.9), rnd(-0.2, 0.2));
+  dBox.rotation.y = rnd(0, 3); dBox2.rotation.y = rnd(0, 3);
+}
+
+async function startRun() {
+  const id = ++runId; resetWorld(); setState("SEARCH", "Searching: turn a little, stop, look at the picture, repeat.");
+  let wasLostMsg = false;
+  const look = async (sec) => { await act("wait", 0, sec); return alive(id); };
+  await act("wait", 0, 1.0); if (!alive(id)) return;
+  while (alive(id)) {
+    if (faulted) break;
+    if (!(await look(P.frameDt * 4.2))) return;                 // 停下后让画面稳定并取约 4 帧
+    if (state === "SEARCH") {
+      if (perc.confirm >= P.confirmN) { setState("ALIGN", "Target confirmed over 3 frames. Turning towards it."); continue; }
+      if (perc.visible) { $("note").textContent = "Candidate seen. Waiting for 3 consecutive frames."; continue; }
+      if ((await act("rot", P.searchStep * rnd(0.85, 1.1), 0.32)) === undefined || !alive(id)) return;
+    } else if (state === "ALIGN") {
+      if (!perc.visible && perc.lost >= 3) { setState("SEARCH", "Target lost. Stop and search again."); perc.confirm = 0; continue; }
+      if (Math.abs(perc.e) > P.deadband) {
+        const dy = -perc.bearing * 0.8 * rnd(0.85, 1.15);          // 没有编码器：实际转角有误差，下一轮再修正
+        $("note").textContent = `Aligning: offset ${(perc.e * 100).toFixed(0)}% of half-width. Small corrective turn.`;
+        await act("rot", dy, 0.3); if (!alive(id)) return;
+      } else { setState("APPROACH", "Aligned. Moving forward in short steps."); }
+    } else if (state === "APPROACH") {
+      if (!perc.visible && perc.lost >= 3) { setState("SEARCH", "Target lost. Stopped and searching again."); perc.confirm = 0; continue; }
+      const d = sonar();
+      if (d <= P.stopDist) {
+        const nearTarget = perc.visible && toTarget().length() - P.targetR - P.frontOffset < P.stopDist + 0.08;
+        if (nearTarget) { setState("ARRIVED", "Arrived: stopped at the set distance in front of the target."); break; }
+        showFault("STOPPED · obstacle in front"); setState("APPROACH", "Safety stop: ultrasonic sees something close that is not the target."); break;
+      }
+      if (Math.abs(perc.e) > P.realign) { setState("ALIGN", "Drifted off the centre line. Re-aligning first."); continue; }
+      const step = Math.min(P.fwdStep, Math.max(0.02, d - P.stopDist));
+      $("note").textContent = `Approaching: ${(d * 100).toFixed(0)} cm ahead, stop at ${(P.stopDist * 100).toFixed(0)} cm.`;
+      const r = await act("fwd", step, 0.35, THREE.MathUtils.degToRad(rnd(-1.2, 1.2))); if (!alive(id)) return;
+      if (r === "estop") { showFault("STOPPED · ultrasonic emergency stop"); $("note").textContent = "Emergency stop at 15 cm. The Uno stops the motors itself, without the computer."; break; }
+    }
+  }
+  if (!alive(id)) return;
+  moving = false;
+  if ($("loop").checked) { await act("wait", 0, 4.5); if (alive(id)) startRun(); }
+}
+
+// ---------- 控件 ----------
+$("bReplay").onclick = () => startRun();
+$("bObst").onclick = () => {                                      // 在小车前方放一个箱子，演示超声波急停
+  const f = fwdVec(); crate.position.set(car.position.x + f.x * (P.frontOffset + 0.5), 0.1, car.position.z + f.z * (P.frontOffset + 0.5)); crate.visible = true;
+};
+$("bLose").onclick = () => { target.visible = !target.visible; $("bLose").textContent = target.visible ? "Remove target" : "Put target back"; };
+document.querySelectorAll("[data-cam]").forEach((b) => (b.onclick = () => {
+  camMode = b.dataset.cam; document.querySelectorAll("[data-cam]").forEach((x) => x.classList.toggle("act", x === b));
+  controls.enabled = camMode === "over";
+  if (camMode === "over") { camera.position.copy(VIEWS.over[0]); controls.target.copy(VIEWS.over[1]); }
+}));
+$("speed").oninput = (e) => { speed = Number(e.target.value); $("speedv").textContent = speed + "×"; };
+$("mStop").style.left = (P.stopDist / 1.2 * 100) + "%"; $("mEmerg").style.left = (P.emerg / 1.2 * 100) + "%";
+
+// ---------- 主循环 ----------
+let lastT = performance.now();
+function resize() {
+  const st = $("stage"), w = st.clientWidth, h = st.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const k = Math.max(1, 1.5 / Math.max(camera.aspect, 0.45));             // 窄屏时把总览镜头拉远
+  VIEWS.over[0].set(1.5 * k, 1.25 * k, 1.9 * k);
+  if (camMode === "over" && !userMoved) camera.position.copy(VIEWS.over[0]);
+}
+let userMoved = false; controls.addEventListener("start", () => (userMoved = true));
+addEventListener("resize", resize); resize();
+const tmp = new THREE.Vector3();
+function tick(dtReal) {
+  const dt = Math.min(dtReal, 0.05) * speed; simT += dt;
+  if (carReady) {
+    stepAction(dt);
+    frameAcc += dt; while (frameAcc >= P.frameDt) { frameAcc -= P.frameDt; perceive(); }
+    const d = sonar(); $("kSonar").textContent = isFinite(d) ? `${(d * 100).toFixed(0)} cm` : "no echo";
+    $("sonarfill").style.width = (Math.min(isFinite(d) ? d : 1.2, 1.2) / 1.2 * 100) + "%";
+    $("sonarfill").style.background = d < P.emerg ? "#d92d20" : d <= P.stopDist ? "#0f9d58" : "#1f6feb";
+    $("kConfirm").textContent = `${perc.confirm} / ${P.confirmN}`;
+    $("kOff").textContent = perc.visible ? `${perc.e >= 0 ? "+" : ""}${(perc.e * 100).toFixed(0)}%` : "target not in view";
+    if (camMode === "chase") {
+      const f = fwdVec(); tmp.copy(car.position).addScaledVector(f, -0.55); tmp.y = 0.33;
+      camera.position.lerp(tmp, 0.08); controls.target.lerp(new THREE.Vector3(car.position.x + f.x * 0.3, 0.06, car.position.z + f.z * 0.3), 0.1);
+    } else if (camMode === "top") {
+      camera.position.lerp(new THREE.Vector3(car.position.x * 0.4, 3.3, car.position.z * 0.4 + 0.15), 0.06); controls.target.lerp(new THREE.Vector3(0, 0, 0), 0.06);
+    }
+  }
+  controls.update(); renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(() => { const now = performance.now(); tick((now - lastT) / 1000); lastT = now; });
+
+window.__demo = { async advance(sec) { for (let t = 0; t < sec; t += 0.05) { tick(0.05); await Promise.resolve(); } }, car, target, perc, P, get state() { return state; }, set speed(v) { speed = v; $("speed").value = v; $("speedv").textContent = v + "×"; }, startRun };
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 用法: .venv/bin/python tools/probe_car.py [--move]
 不需要联网；可在后台运行，连上热点后自动开始。
 """
+
 import socket
 import subprocess
 import sys
@@ -58,9 +59,11 @@ def test_stream():
 
 def test_ws_raw():
     """WebSocket 握手失败时，用原始 TCP 看服务端到底回了什么。"""
-    hs = (f"GET /ws HTTP/1.1\r\nHost: {CAM_IP}:2080\r\nUpgrade: websocket\r\n"
-          "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
-          "Sec-WebSocket-Version: 13\r\n\r\n").encode()
+    hs = (
+        f"GET /ws HTTP/1.1\r\nHost: {CAM_IP}:2080\r\nUpgrade: websocket\r\n"
+        "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    ).encode()
     for name, payload in (("WS握手", hs), ("HTTP GET", b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")):
         s = socket.socket()
         s.settimeout(3)

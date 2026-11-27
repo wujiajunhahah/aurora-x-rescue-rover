@@ -1,0 +1,151 @@
+# 操作手册：小车自己找到目标并停在它面前（乌龙茶瓶 / 人偶）
+
+流程：扫描 → 确认 → 转向自检 → 对准 → 靠近 → 停车。全程静音（固件默认静音，控制台每 5 s 重发 `$S0#`）。
+**离线运行**：电脑只连小车热点，不需要外网。固件不用重新烧录（车上是固件 v2，提交 `26c2158`），改动都在电脑端。
+
+最后更新：2026-11-26 19:00。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）真车 8 轮 3 轮到达。
+
+**最快上手**：退出 FlClash → WiFi 连 `Yahboom_ESP32_WIFI` → 复制第 2 节的一条命令 → 按回车开始。
+
+## 0. 选目标
+目标都定义在 `config/targets.json`（模型、类别、增强、靠近参数），启动时用 `--target <名字>` 选：
+
+| 名字 | 找什么 | 怎么检测 | 状态 |
+|---|---|---|---|
+| `bottle` | 乌龙茶瓶（任何瓶子） | YOLO26n 预训练 bottle 类 | **真车 3/3 到达** |
+| `mannequin` | 木质人偶，**不装模糊膜** | YOLO26n 预训练 person 类 | 未上真车 |
+| `person` | 真人 | YOLO26n 预训练 person 类 | 未上真车 |
+| `mannequin-cv` | 木质人偶，**装模糊膜** | 振轩的增强预设（局部归一化 + 缩放补边）+ person 类，约 20 ms/帧 | **真车 8 轮 3 轮到达**（12.3 / 9.4 / 48.8 s）；贴近时框会跳、超声波可能测不到细腿，见「已知限制」 |
+
+换人偶建议按顺序：先不装膜跑 `mannequin`（确认搜索、靠近、停车距离），再装膜跑 `mannequin-cv`（确认增强）。
+这样失败时分得清是搜索的问题还是检测的问题。
+
+## 1. 准备
+- 场地：地面平整，小车四周至少留 **1 m** 空地，没有台阶和桌沿。
+- 目标：放在车前方 **0.5~1 m**（瓶子竖着放；远于约 1.2 m 检测不到）。附近不要有别的瓶子或人形物体。
+  **人偶不要一开始就放得太近**（占满画面高度时，装膜增强后几乎检不到，2026-11-26 19:21 就是这样：看到一眼就丢了），放 0.6~1 m。
+- 摄像头串口线插回 J19，打开电池开关，RGB 灯应为**白色**（红色 = 误进红外模式，断电重开，开机 5 秒内别碰按键）。
+- 电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
+- **彻底退出 FlClash**：菜单栏 FlClash 图标 → 退出（只关「系统代理」不够，TUN 模式还会截获发往小车的流量，指令超时、停车晚几秒）。没退出时脚本会报 `发往小车的流量走 utun4（代理 TUN）`，控制台会拒绝开始巡检（2026-11-26 18:58 就被这样拦下过一次）。检查方法，输出里 `interface:` 应该是 `en0`，不是 `utun…`：
+  ```bash
+  route -n get 192.168.4.1
+  ```
+
+## 2. 一键测试（推荐）
+找瓶子：
+```bash
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py
+```
+找人偶（装模糊膜）：
+```bash
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py --target mannequin-cv
+```
+一次只复制一条。终端（zsh）不认命令后面的 `#` 注释，会当成参数报 `unrecognized arguments`。
+脚本：检查网络 → 启动控制台（自己选 8090 以上的空闲端口）→ 等检测模型加载 → **按回车** → 搜索、对准、靠近、停车
+（最多 180 s）→ 打包结果到 `captures/sessions/<时间>/`。**不会重新标定**，用 `config/patrol.json` 里上次真车测的参数。
+
+| 选项 | 作用 |
+|---|---|
+| `--trials 3` | 连跑 3 次，每次提示换个摆放角度（正前方、左前 45°、右侧 90°） |
+| `--calibrate` | 先重新标定（换了电池、换了地面时） |
+| `--profile` | 先测转动/前进曲线（排查用） |
+| `--mock --yes` | 用模拟器演练，不动真车 |
+
+任何时候 **Ctrl+C = 急停**并保存已有结果。
+
+## 3. 用网页控制台（手动操作 / 演示）
+```bash
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/run_console.sh --target bottle
+```
+找人偶就把最后的 `bottle` 换成 `mannequin-cv`（装膜）或 `mannequin`（不装膜）。
+浏览器打开 <http://localhost:8080>，应看到**正立**的画面。检测模型加载约 4 秒，之后显示例如 `yolo26n · bottle @ 640`。
+
+1. 右上角 **Sensors → Preflight check**：前 5 项（Network、Camera、Commands、Firmware、Detector）全部打勾、显示 **READY**。
+   Calibration 显示 `using saved values` 是正常的。
+2. **看舵机中心**：画面中心应正对车头。不正就用画面下方的舵机滑块调正，点 **Set center**（立即生效并保存；现在是 65°）。
+3. 建议先点 Capture → **Record** 录像（成功的实验要留录像，见第 8 节）。
+4. 切到 Patrol，点 **Start**：直接开始搜索，不再先标定。需要重新标定时点 **Calibrate now**（车会原地左右小转几下）。
+
+**第一次跑新固件**：先把车垫起来让轮子悬空，点 Forward / Turn left / Turn right（各 0.2 s）确认方向对，再放回地面。
+
+## 4. 正常过程
+1. **扫描**：车身不动，舵机依次停在 5 个角度（以舵机中心为基准，每隔 27°），每个角度等画面稳定后看几帧。
+2. **转身**：5 个角度都没看到，车身转约 120°；转身途中看到目标会立即刹车去确认。转完一圈没找到就接着找，直到按停止。
+3. **确认**：看到候选就停下，8 帧内 3 帧检到才算确认。
+4. **转向自检**：只在转向没标定过时做（真车 `config/patrol.json` 有 `rotate_sign` 就跳过，省 1~2 s，也少一次跟丢的机会）。
+5. **对准**（D-020）：摄像头回正（画面中心 = 车头），车身**每步最多转 15°、转完看一眼**；目标暂时在画面外就继续朝它转；
+   目标在画面中央 ±6° 内、连续 2 帧看到，才算对准。
+6. **靠近**：一小步一小步前进，**每步都重新检测**，偏差超过 8° 先原地修正。
+   瓶子：框高占画面 85%（约 25~30 cm）停车。
+   人偶：按框高判断远近；框高**连续 2 帧 ≥ 95%** 就算到了，再直走 2 小步（约 8 cm）停车——人偶腿细，超声波常测不到，不能只靠它；超声波 20 cm、固件 15 cm 急停仍兜底。
+   很近时（框高 ≥ 85%）检测框中心会乱跳，方向按最近 3 帧的中位数修正，门槛放宽一半，不再每帧来回扭。
+   想再近：`config/targets.json` 里 `mannequin` 的 `final_steps` 加 1（每步约 4 cm）；想远：减 1 或把 `arrive_box_h` 调小。超声波 `arrive_cm` 不要小于 18。
+7. **丢失**：跟踪中 1.5 s 没看到目标 → 舵机在预计方位附近重扫。
+8. **保护停止**：指令连续 3 次发不出去（WiFi 断了）→ 自动停止巡检。
+
+## 5. 看 Log 页判断走到了哪一步
+**一句话逻辑**：摄像头扫一圈找目标 → 看到就停下确认 → 摄像头回正，车身一小步一小步转到正对目标 →
+一小步一小步往前走、每步都重新看一眼、偏了就先转正 → 很近了看不清就慢慢蹭，超声波到距离停车。
+任何时候看丢了，先在最后看到的地方附近找，找不到再转身重新扫。
+另外：舵机或车身一动，要等画面真的变了才用（卡顿时迟到的旧画面不算，最多等 1.2 s）。
+
+
+| Log 里的字样 | 含义 |
+|---|---|
+| `Target confirmed at -15 deg` | 确认找到，目标在车头左边 15° |
+| `Turn direction OK (target moved +11 deg)` | 转向自检通过；`was reversed, corrected` = 方向接反已纠正 |
+| `Turn rate x0.88 vs calibration` | 实际转速是标定值的几倍，**0.7~1.3 都正常**（对准会边转边修正）；慢于 0.5 倍的读数会被当成测错丢掉 |
+| `Target at +40 deg, turning +15 (step 2)` | 对准中：画面里看到目标在 +40°，这步转 +15° |
+| `Out of view, expected at +66 deg, turning +15` | 目标暂时在画面外（舵机回正后看不到），按预计方位接着转 |
+| `Target is at +16 deg, not +96 as expected` | 预计方位错了，但画面里稳稳看到目标：以画面为准 |
+| `Lost it: looking where it was last seen, view 1/5` | 跟丢后，舵机先在最后看到的方向附近找，找不到才转身 |
+| `Facing the target (-4 deg)` | 对准完成，开始靠近 |
+| `Drifted … deg, correcting before moving on` | 靠近时偏了，先原地修正 |
+| `Target lost while aligning` / `while approaching` | 1.5 s 没看到目标，回附近重扫 |
+| `Target spotted while turning, stopped` | 转身途中发现目标并刹车 |
+| `No target in a full sweep, searching again` | 转完一圈没找到，继续找 |
+| `Car did not seem to turn` / `The car is not turning…` | 车身没转：轮子架空、没电或指令没送到 |
+| `Commands are not reaching the car` | 指令发不出去（WiFi 断了），巡检已停 |
+| `Target fills 97% of the frame` | 人偶视觉到达（框高连续 2 帧够了） |
+| `Almost there, 2 short step(s) to go` | 视觉到达后直走最后几小步，不再看框 |
+| `Arrived: …` | 到达停车 |
+
+## 6. 常见问题
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 一直扫、找不到 | 目标太远（> 1.2 m）、检测不到（装膜后的人偶） | 拉近到 0.5~1 m；人偶装膜时用 `mannequin-cv` |
+| 对准时反复「lost」 | 检测时有时无，或转速和标定差太多 | 看 `Turn rate`；离 1 很远就 `--calibrate` 重新标定 |
+| 对准后车头仍偏 | 舵机中心不对 | 控制台调舵机到正对车头，点 Set center |
+| 停得太远/太近 | 靠近参数不适合这个目标 | 改 `config/targets.json` 里该目标的 `patrol`（`arrive_cm`、`arrive_box_h`、`far_size`、`close_size`） |
+| Preflight Firmware ✗、面板很久才更新 | 指令发不出去（代理 TUN、热点断了） | 退出 FlClash，确认连着小车热点 |
+| 脚本说 `发往小车的流量走 utun…（代理 TUN）` | FlClash 的 TUN 模式还开着 | 菜单栏 FlClash → 退出，再运行；用第 1 节的 `route` 命令确认是 `en0` |
+| 报 `unrecognized arguments: # …` | 复制命令时带上了 `#` 注释（zsh 当成参数） | 只复制命令本身，一次一条 |
+| 脚本说 `控制台拒绝开始：emergency stop is active` | 急停没松开 | 控制台里松开 E-STOP |
+| 脚本说 `检测模型没加载好` | 模型文件缺失或加载失败 | 看 `captures/sessions/<时间>/console_stdout.txt` |
+
+## 7. 随时停车
+- 控制台 **E-STOP**，或 Patrol 面板 Stop patrol；
+- 终端 `Ctrl+C`（先发停车再退出）；
+- 最后手段：关电池开关。
+
+## 8. 记录与留痕
+- 每次自动写**运行记录** `captures/runs/<启动时间>/`（配置、代码版本、每条指令、巡检事件、状态快照）。
+- 看报告（不用联网）：
+  最近一次的结果、各阶段用时、事件和自动标出的异常：
+  ```bash
+  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py
+  ```
+  所有记录，一行一次巡检：
+  ```bash
+  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py --all
+  ```
+- 录像在 `captures/recordings/`（转 mp4：`ffmpeg -i x.avi -c:v libx264 -pix_fmt yuv420p x.mp4`，放 `captures/recordings/mp4/`）。
+- **每次实验都要在项目全过程页留痕**：`docs/history/index.html` 底部的 `RUNS`（真车运行）和 `EVENTS`（时间线）各加一条，
+  然后 `./tools/publish_history.sh` 发布到 <https://search-car-demo.vercel.app/history/>。不会改的话，测完告诉 Claude「测完了」。
+
+## 已知限制
+- 真车只验证了瓶子在车前方 −27°~−8° 的情况；**目标在侧面 70°~90°**（上次失败的场景）还没在真车上验证。
+- 人偶（装膜）：真车 8 轮 3 轮到达。贴近时检测框忽宽忽窄、中心乱跳，车会来回修正；人偶腿细，超声波可能测不到，出现过框占满画面还在往前走（2026-11-26 19:27 第 2 轮；11-27 已加视觉到达，用那一轮的真实检测框回放：转 1 次、第 17 帧判到达，修后未上真车），旁边看着随时准备 Ctrl+C。不装膜的 `mannequin` 没上真车；空场误检没测。
+- 预训练模型认的是「任何瓶子 / 任何人」，旁边有别的瓶子或人可能被当成目标。
+- 瓶子窄，超声波可能测不到，瓶子主要靠画面里框的高度判断到达；固件 15 cm 急停兜底。
