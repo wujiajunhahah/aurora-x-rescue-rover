@@ -4,6 +4,14 @@
 # 视频不入 Git（AGENTS.md），发布时从 captures/recordings/mp4/ 拷进站点，只拷页面里用到的。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# 先检查页面里的脚本能不能解析：数据块里少一个引号整页时间线就不显示（2026-11-27 出过一次）
+if command -v node >/dev/null; then
+  node -e '
+    const s = require("fs").readFileSync(process.argv[1], "utf8");
+    [...s.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach((m, i) => {
+      try { new Function(m[1]); } catch (e) { console.error(`第 ${i + 1} 段脚本有语法错误：${e.message}`); process.exit(1); }
+    });' "$ROOT/docs/history/index.html" || { echo "页面脚本有错，没有发布" >&2; exit 1; }
+fi
 OUT="$(mktemp -d)/search-car-demo"
 mkdir -p "$OUT/assets" "$OUT/history/videos"
 

@@ -474,7 +474,12 @@ const EVENTS = [
     points: ["ARCHITECTURE.md 还是 11-02 的规划（stream / detector / controller 都写着待做），按实际代码重写数据流、模块表、状态机、安全设计",
              "README：当前进度换成真车结果；新增「上车测试」「做导航」「做展示材料」入口",
              "AGENTS.md：改导航后要跑的测试和评测、换目标只改 targets.json；PROJECT_STATUS 加导航模块"],
-    refs: "docs/ARCHITECTURE.md · README.md · AGENTS.md · docs/PROJECT_STATUS.md" · docs/EXPERIMENT_OOLONG.md（标明当前只能在空场地用）" },
+    refs: "docs/ARCHITECTURE.md · README.md · AGENTS.md · docs/PROJECT_STATUS.md · docs/EXPERIMENT_OOLONG.md（标明当前只能在空场地用）" },
+  { date: "2026-11-27", kind: "decision", title: "范围改为起点附近 3 米：仿真 19/20、中位 1.9 min（D-028）",
+    points: ["用户改主意：不做全屋，范围划定在 3 米；新增搜索范围模块（圆 / 正方形，以起点为准），选站、覆盖、行驶都限在范围内，看完报「搜完了没找到」",
+             "同 20 个随机办公室：全屋 15/20、中位 7.0 min、碰撞 0.75 → 半径 3 m 19/20、中位 1.9 min、碰撞 0.15 → 3 m × 3 m 20/20、中位 0.4 min、0 碰撞",
+             "范围小，推算走得少、漂得少，覆盖网格一直可信；剩下 1 个没找到：目标在起点后方 1.8 m，车在窄缝和边界附近卡住"],
+    refs: "src/search_car/nav/area.py · tools/nav_eval.py --area circle:3 · D-028" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
@@ -514,7 +519,7 @@ const GALLERY = [
   { img: "media/rec_20261126_140139.jpg", video: "rec_20261126_140139.mp4", cap: "11-26 装膜画面里的人偶 5（近）" },
 ];
 const NEXT = [
-  "全屋搜索：仿真里加沿墙/角落扫掠、画面纠正朝向、只扫没看过的方向；然后真车阶段 0（超声波能否回传）和阶段 1（测延迟、刹车、偏航）",
+  "3 m 范围搜索：查剩下 1 个卡住的布局；把导航接到真车（Robot 适配器）；真车阶段 0（超声波能否回传）和阶段 1（测延迟、刹车、偏航）",
   "人偶视觉到达（D-025）上真车验证：停车距离、会不会撞上",
   "电量：对准时学到的转速只有标定的 0.5~0.85 倍，测之前充满电，或 --calibrate 重新标定",
   "真车验证侧面 70°~90° 的目标（上次失败的场景），每个角度至少 3 次",
