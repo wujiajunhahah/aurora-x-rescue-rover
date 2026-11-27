@@ -15,11 +15,15 @@ Yahboom Roboduino V2 + 固定模糊膜 + OpenCV 增强 + YOLO26n：小车自主 
 | 新组员 | 本页 → [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) → [`docs/WORKFLOW.md`](docs/WORKFLOW.md) |
 | 做视觉 | **[`docs/VISION_INTERFACE.md`](docs/VISION_INTERFACE.md)（检测器接口与验收指标）**、[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 | 做硬件 | [`docs/HARDWARE_PROTOCOL.md`](docs/HARDWARE_PROTOCOL.md)、`firmware/` |
+| 上车测试 | **[`docs/EXPERIMENT_OOLONG.md`](docs/EXPERIMENT_OOLONG.md)（操作手册：找瓶子 / 人偶）** |
+| 做导航（有障碍物） | [`docs/NAVIGATION_PLAN.md`](docs/NAVIGATION_PLAN.md)、`src/search_car/nav/` |
+| 做展示材料 | **[项目全过程页](https://search-car-demo.vercel.app/history/)**（`docs/history/index.html`：时间线、误差、图片视频） |
 
 ## 当前进度（摘要，权威版见 PROJECT_STATUS.md）
-- 已完成：小车平台、电脑端环境、视频流读取（320×240，约 6.6 fps）、电脑经 WiFi 控制真车。
-- 进行中：固件 v2（已烧录，默认静音）、手机/电脑控制台、巡检状态机（真车能确认目标，对准逻辑已修改待复测）。
-- 未开始：增强、专用检测器（现用预训练 YOLO26n 基线）、双画面界面、数据与对照实验。
+- **真车**：空场地里自己找到乌龙茶瓶并停车 3/3；装模糊膜找木质人偶 8 轮 3 轮到达（2026-11-26，离线运行）。
+- 已完成：固件 v2（脉冲计时、超时停车、超声波急停，默认静音）、网页控制台、巡检状态机（闭环对准）、检测解耦（换目标只改配置）、一键真车测试。
+- 进行中：人偶贴近停车（D-025 修正后待复测）、图像增强（郭振轩，cv 分支已合入）、有障碍物场地的全屋搜索（仿真 15/20 找到、中位 7 min，未上车）。
+- 未开始：数据拍摄与标注、原图 vs 增强图对照实验、演示视频。
 
 ## 快速开始
 ```bash
@@ -42,6 +46,9 @@ src/search_car/             电脑端 Python 包
 docs/viewer/                three.js：最终演示动画 demo.html + 3D 零件查看器（./tools/serve_viewer.sh）
 web/  src/search_car/server.py   手机/电脑控制台（./scripts/run_console.sh --mock），见 docs/APP.md
 src/search_car/patrol.py    巡检扫描状态机，见 docs/PATROL.md
+src/search_car/nav/         有障碍物场地的导航（仿真中），见 docs/NAVIGATION_PLAN.md
+config/targets.json         目标、检测器、增强、靠近参数（换目标只改这里）
+docs/history/               项目全过程页（时间线、误差、图片视频）
 tests/  tools/  scripts/    测试 / 需硬件的探测脚本 / 构建脚本
 ```
 

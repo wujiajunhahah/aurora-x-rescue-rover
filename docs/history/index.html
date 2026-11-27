@@ -470,6 +470,11 @@ const EVENTS = [
              "结果（20 个随机办公室，30 min）：15/20 找到、中位 7.0 min、平均碰撞 0.75 次/轮",
              "反直觉：看见桌腿（深度模型）、看得更远都几乎没帮助；瓶颈是覆盖——没找到的都在墙边墙角，推算漂了 2~4 m"],
     refs: "src/search_car/nav/ · tools/nav_eval.py · docs/NAVIGATION_PLAN.md §8 · D-027" },
+  { date: "2026-11-27", kind: "fix", title: "文档同步：架构图换成实际代码、README 进度和入口",
+    points: ["ARCHITECTURE.md 还是 11-02 的规划（stream / detector / controller 都写着待做），按实际代码重写数据流、模块表、状态机、安全设计",
+             "README：当前进度换成真车结果；新增「上车测试」「做导航」「做展示材料」入口",
+             "AGENTS.md：改导航后要跑的测试和评测、换目标只改 targets.json；PROJECT_STATUS 加导航模块"],
+    refs: "docs/ARCHITECTURE.md · README.md · AGENTS.md · docs/PROJECT_STATUS.md" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
