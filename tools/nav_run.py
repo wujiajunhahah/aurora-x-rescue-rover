@@ -1,4 +1,4 @@
-"""在控制台上跑导航任务（站点式搜索，范围默认起点半径 3 m）：模拟器演练，或真车。
+"""在控制台上跑导航任务（站点式搜索，范围默认以起点为中心 3 m × 3 m）：模拟器演练，或真车。
 
     cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
     ../.venv/bin/python tools/nav_run.py                          # 控制台模拟器演练
@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument("--real", action="store_true", help="真车（默认用控制台模拟器）")
     ap.add_argument("--target", default="mannequin-cv")
     ap.add_argument("--budget-min", type=float, default=3.0)
-    ap.add_argument("--area", default="circle:3")
+    ap.add_argument("--area", default="square:3")
     ap.add_argument("--perceive", choices=["floor", "open"], default="floor")
     a = ap.parse_args()
 

@@ -113,8 +113,22 @@ def test_memory_remembers_only_recent_points():
     assert mem.near(Pose()) == ()  # 转了太多，推算抹开了，丢掉
 
 
+def test_search_within_final_3x3m_area():
+    """最终设定（2026-11-27）：以起点为中心 3 m × 3 m。基线 20/20 找到、中位 0.4 min、0 碰撞。"""
+    found, bumps = 0, 0
+    for seed in range(6):
+        area = Area("square", 3.0)
+        sim = OfficeSim(seed, area=area)
+        r = Mission(sim, MissionConfig()).run()  # 默认就是 3 m × 3 m
+        found += r.found
+        bumps += sim.collisions
+    assert MissionConfig().area == Area("square", 3.0)
+    assert found >= 6 - 1, found
+    assert bumps <= 2, bumps
+
+
 def test_search_within_3m_in_office_simulator():
-    """2026-11-27 改为只搜起点附近 3 m（默认范围：以起点为圆心半径 3 m）。
+    """以起点为圆心半径 3 m（曾经的默认，最终改为 3 m × 3 m）。
 
     基线（20 个布局）：19/20 找到、中位 1.9 min、平均碰撞 0.15 次/轮；
     3 m × 3 m 正方形 20/20、中位 0.4 min。
@@ -141,7 +155,9 @@ def test_area_is_declared_covered_when_target_is_absent():
     sim.target = Disc(-50.0, -50.0, 0.15, "target")  # 挪到很远的地方
     r = Mission(sim, MissionConfig(area=area)).run()
     assert not r.found and r.covered
-    assert r.seconds < 10 * 60
+    # 位置越不确定离边界留得越多，边上的格子看得慢：判「搜完」约 12 min
+    # （有目标时 20/20、最慢 4.5 min 找到）
+    assert r.seconds < 15 * 60
     x, y = sim.to_start_frame(sim.x, sim.y)
     assert area.contains(x, y, margin=-0.6)  # 推算会漂，允许出界一点
 

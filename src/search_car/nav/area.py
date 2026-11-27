@@ -1,4 +1,4 @@
-"""搜索范围：只在起点附近划定的一块区域里找（2026-11-27 改：不做全屋，范围 3 米）。
+"""搜索范围：只在起点附近划定的一块区域里找（2026-11-27 用户最终定：以起点为中心 3 m × 3 m）。
 
 范围定义在推算坐标里（起点为原点，y 朝起点车头方向）：
 - circle：以起点为圆心、半径 size 米；
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Area:
-    kind: str = "circle"  # circle / square
+    kind: str = "square"  # square（默认，3 m × 3 m）/ circle
     size_m: float = 3.0
 
     def contains(self, x: float, y: float, margin: float = 0.0) -> bool:

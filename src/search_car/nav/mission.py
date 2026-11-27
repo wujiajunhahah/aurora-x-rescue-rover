@@ -46,7 +46,9 @@ class Robot(Protocol):
 @dataclass(frozen=True)
 class MissionConfig:
     budget_s: float = 30 * 60
-    area: Area | None = Area()  # 搜索范围（默认以起点为圆心 3 m）；None = 不限
+    area: Area | None = Area(
+        "square", 3.0
+    )  # 搜索范围：以起点为中心 3 m × 3 m（用户最终定）；None = 不限
     done_below: float = 0.15  # 范围里平均「没看过」低于它就算搜完
     repeat_when_done: bool = False  # 搜完没找到：True 清空覆盖重搜（演示用），False 结束
     approach_steps: int = 40
@@ -191,6 +193,7 @@ class Mission:
         """朝目标靠近（每步避障），到了返回 True；跟丢返回 False 回去搜索。"""
         self._log(f"target at {bearing:+.0f} deg, approaching")
         self._turn(bearing)
+        target_world = self.odo.pose.heading  # 目标在世界坐标里的方向（推算）：绕障转开后靠它找回来
         misses = 0
         for _ in range(self.cfg.approach_steps):
             seen = self._observe(self.robot.look())
@@ -203,8 +206,12 @@ class Mission:
                 if misses >= self.cfg.lost_looks:
                     self._log("lost the target, back to searching")
                     return False
+                back = wrap(target_world - self.odo.pose.heading)
+                if abs(back) > 10:  # 绕障时转开了：先转回目标最后所在的方向再看
+                    self._turn(back)
                 continue
             misses = 0
+            target_world = wrap(self.odo.pose.heading + seen.target)
             pick = choose_heading(
                 seen.free, seen.target, self.cfg.local, self._avoid(), self._near()
             )

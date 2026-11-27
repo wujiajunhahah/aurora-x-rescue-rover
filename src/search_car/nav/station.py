@@ -35,7 +35,8 @@ def next_station(
         if hop < cfg.hop_min_m:
             continue
         x, y = pose.ahead(b, hop)
-        if area is not None and not area.contains(x, y, margin=0.2):
+        # 离边界留余量；自己位置越不确定留得越多（最多多留 0.4 m，否则漂大了范围里就没地方可去了）
+        if area is not None and not area.contains(x, y, margin=0.2 + min(pose.sigma_xy, 0.4)):
             continue
         score = grid.unseen_near(x, y, grid.cfg.detect_range_m, area)
         score -= cfg.revisit_penalty * grid.visits.get(grid.cell(x, y), 0)
