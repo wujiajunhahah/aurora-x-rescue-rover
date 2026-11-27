@@ -153,6 +153,27 @@
 3. **只扫没看过的方向**：约快 1.5 倍；
 4. **空旷处开快**：速度 75 → 150，站间行驶时间减半。
 
+## 8. 仿真结果（2026-11-27，用户选定「全屋搜索」后）
+
+导航核心模块已写（`src/search_car/nav/`，纯 Python、不碰硬件）：类型、限速、局部避障（车宽通道 + VFH 选向）、
+位姿推算、短期障碍物记忆、覆盖网格、选下一站、任务编排；`nav/sim.py` 是按场地照片建的办公室模拟器
+（10 m × 10 m、3 组桌岛、桌腿每眼只看见 50%、电线、转角误差 15%、前进偏航 8°/m、固件超声波）。
+评测：`../.venv/bin/python tools/nav_eval.py`（20 个随机布局，30 min 预算）。
+
+| 版本 | 找到 | 中位用时 | 碰撞 / 轮 | 发现了什么 |
+|---|---|---|---|---|
+| 第一版 | 0/3 | — | 7~83 | 只看中心线，车身侧边擦到东西；射线太稀，5 cm 桌腿从缝里漏掉 |
+| 车宽通道 + 密射线 + 被拦后后退并避开该方向 | 15/20 | 7.9 min | 2.7 | 碰的多是**看得见**的柜子、椅子：摄像头只看 ±30°，**车头两侧 30 cm 是盲区** |
+| + 短期障碍物记忆（按里程丢弃） | 8/20 | 4.9 min | 0 | 转角误差把记忆抹开，四面都像有东西，卡住 |
+| + 记忆也按累计转角（120°）丢弃 | **15/20** | **7.0 min** | **0.75** | 当前版本 |
+
+参数对比（同 20 个布局）：桌腿看见率 50% → 90%（相当于上深度模型）碰撞没减少；检出距离 1.5 m → 3 m 成功只多 1 个。
+**当前瓶颈不是看不看得见，而是覆盖**：没找到的 5 个目标都在墙边或墙角（x = 0.4、9.2、9.5，y = 9.5），
+30 min 只走到房间的 33%~49%；推算位置不确定度到最后有 2~4 m，覆盖网格基本不可信。
+
+下一步（仿真里做）：沿墙 / 角落的扫掠策略；用画面纠正朝向（只在置信度高时）把漂移压下来；
+站点扫描只扫没看过的方向（15 s → 约 8 s）。
+
 ## 参考
 - Ulrich, Nourbakhsh. Appearance-Based Obstacle Detection with Monocular Color Vision. AAAI 2000. https://www.cs.cmu.edu/~illah/PAPERS/abod.pdf
 - Borenstein, Koren. The Vector Field Histogram – Fast Obstacle Avoidance for Mobile Robots. IEEE T-RA 1991. https://websites.umich.edu/~ykoren/uploads/The_Vector_Field_HistogramuFast_Obstacle_Avoidance.pdf
