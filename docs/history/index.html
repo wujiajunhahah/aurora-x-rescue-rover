@@ -438,6 +438,12 @@ const EVENTS = [
              "试过「贴近后完全不修」：仿真里斜着撞上目标（0 cm），放弃",
              "用那一轮 27 帧真实检测框回放：转 1 次、第 17 帧判到达后停车（原来一直没停）。106 项测试通过，修后未上真车"],
     refs: "运行记录 20261126_192742 · docs/DECISIONS.md D-025 · config/targets.json mannequin" },
+  { date: "2026-11-27", kind: "milestone", title: "合入 dev 和 main：第一次把真车成功的版本放进稳定分支",
+    points: ["PR #4（feat/patrol-console，含 cv 分支）合入 dev；dev → main 走 PR #6",
+             "main 上有一份 11-19 的旧文档同步（D-006「厂商资料不入库」、旧进度表），已被 dev 的新版取代，冲突按 dev 解决",
+             "CI 修复：CI 只装 pytest/ruff，test_egomotion、test_enhance 改为缺 numpy/OpenCV 时跳过；egomotion 用到时才导入 numpy（代理 TUN 报警测试不再被连累）",
+             "不含：大模型驱动层（还没提交）"],
+    refs: "PR #4、#6 · chore/sync-main-into-dev" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
