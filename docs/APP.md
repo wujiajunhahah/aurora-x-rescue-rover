@@ -12,11 +12,11 @@
 ## 启动
 没有小车（模拟器，用来调界面）：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/run_console.sh --mock
+./scripts/run_console.sh --mock
 ```
 真实小车（`--target` 选目标，见 `config/targets.json`）：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/run_console.sh --target bottle
+./scripts/run_console.sh --target bottle
 ```
 终端会打印手机要打开的地址（`http://<电脑IP>:8080`）。真实小车时：
 1. 电脑连 `Yahboom_ESP32_WIFI`，**手机也连同一个热点**（热点没有外网，页面是纯本地的）。
@@ -55,11 +55,11 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 
 最近一次的结果、各阶段用时、事件和自动标出的异常：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py
+.venv/bin/python tools/run_report.py
 ```
 所有记录，一行一次巡检，看改动前后的趋势：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py --all
+.venv/bin/python tools/run_report.py --all
 ```
 异常规则在 `tools/run_report.py` 的 `ANOMALIES` 表里；发现新的问题模式就加一条，之后每份报告都会检查。
 
