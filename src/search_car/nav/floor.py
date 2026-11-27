@@ -25,7 +25,7 @@ class FloorConfig:
     bearings: int = 31  # 输出多少个方向
     col_step: int = 2  # 每隔几列算一次
     run_px: int = 4  # 连续这么多像素不像地面才算障碍（抗噪）
-    ref_rows: tuple[float, float] = (0.80, 0.98)  # 地面参考区：画面高度的这一段
+    ref_rows: tuple[float, float] = (0.85, 0.98)  # 地面参考区：画面这几行（车前约 0.25~0.32 m）
     ref_cols: tuple[float, float] = (0.35, 0.65)  # 和这一段宽度
     bins: int = 32
     smooth_bins: int = 3  # 直方图两边各抹开几格（Ulrich：低通滤波），容忍远近亮度渐变

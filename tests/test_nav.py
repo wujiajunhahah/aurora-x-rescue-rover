@@ -169,7 +169,10 @@ def test_area_shapes():
 
 
 def test_floor_model_measures_distance_to_an_obstacle_base():
-    """合成画面：灰地毯 + 白柜子（底边第 199 行）。地面几何：d = 摄像头高 × 焦距 / (行 − 地平线)。"""
+    """合成画面：灰地毯 + 白柜子（底边第 199 行）。
+
+    地面几何：d = 摄像头高 × 焦距 / (行 − 地平线)。
+    """
     import pytest
 
     np = pytest.importorskip("numpy")
