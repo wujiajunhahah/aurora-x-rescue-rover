@@ -97,19 +97,43 @@ def office(rng: random.Random, room: float = 10.0) -> list:
 
 
 class OfficeSim:
-    def __init__(self, seed: int, cfg: SimConfig | None = None, speed: SpeedConfig = SpeedConfig()):
+    def __init__(
+        self,
+        seed: int,
+        cfg: SimConfig | None = None,
+        speed: SpeedConfig = SpeedConfig(),
+        area=None,
+    ):
         self.rng = random.Random(seed)
         self.cfg, self.speed = cfg or SimConfig(), speed
         self.obs = office(self.rng, self.cfg.room)
         self.x, self.y = self._free_spot(0.3)
         self.h = self.rng.uniform(-180, 180)
-        tx, ty = self._free_spot(0.3, far_from=(self.x, self.y))
+        self.start = (self.x, self.y, self.h)
+        tx, ty = self._target_spot(area)
         self.target = Disc(tx, ty, 0.15, "target")
         self.t = 0.0
         self.collisions = 0
         self.cable_hits = 0
 
     # ---------------- 世界 ----------------
+    def to_start_frame(self, x: float, y: float) -> tuple[float, float]:
+        """世界坐标 → 起点坐标（推算用的坐标系：起点为原点，y 朝起点车头）。"""
+        sx, sy, sh = self.start
+        dx, dy, h = x - sx, y - sy, math.radians(sh)
+        return dx * math.cos(h) - dy * math.sin(h), dx * math.sin(h) + dy * math.cos(h)
+
+    def _target_spot(self, area) -> tuple[float, float]:
+        """目标放在搜索范围里（不限范围时放在离起点 2 m 外的任意空地）。"""
+        if area is None:
+            return self._free_spot(0.3, far_from=(self.x, self.y))
+        for _ in range(5000):
+            x, y = self._free_spot(0.3)
+            rx, ry = self.to_start_frame(x, y)
+            if area.contains(rx, ry, margin=0.2) and math.hypot(rx, ry) > 0.6:
+                return x, y
+        raise RuntimeError("no free spot for the target inside the area")
+
     def _free_spot(self, clearance: float, far_from=None) -> tuple[float, float]:
         for _ in range(5000):
             x = self.rng.uniform(0.4, self.cfg.room - 0.4)

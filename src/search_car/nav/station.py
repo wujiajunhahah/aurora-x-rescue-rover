@@ -22,16 +22,22 @@ class StationConfig:
 
 
 def next_station(
-    grid: CoverageGrid, pose: Pose, fs: FreeSpace, cfg: StationConfig = StationConfig()
+    grid: CoverageGrid,
+    pose: Pose,
+    fs: FreeSpace,
+    cfg: StationConfig = StationConfig(),
+    area=None,
 ) -> tuple[float, float] | None:
-    """返回 (相对车头的方位, 距离)；哪儿都不值得去返回 None。"""
+    """返回 (相对车头的方位, 距离)；哪儿都不值得去返回 None。area：下一站必须在搜索范围里。"""
     best, best_score = None, cfg.min_gain
     for b, d in fs.items():
         hop = min(cfg.hop_max_m, d - cfg.margin_m)
         if hop < cfg.hop_min_m:
             continue
         x, y = pose.ahead(b, hop)
-        score = grid.unseen_near(x, y, grid.cfg.detect_range_m)
+        if area is not None and not area.contains(x, y, margin=0.2):
+            continue
+        score = grid.unseen_near(x, y, grid.cfg.detect_range_m, area)
         score -= cfg.revisit_penalty * grid.visits.get(grid.cell(x, y), 0)
         if score > best_score:
             best, best_score = (b, hop), score

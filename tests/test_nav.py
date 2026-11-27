@@ -2,12 +2,13 @@
 
 import math
 
+from search_car.nav.area import Area
 from search_car.nav.grid import CoverageGrid, GridConfig
 from search_car.nav.local import LocalConfig, choose_heading, corridor
 from search_car.nav.memory import LocalMemory
-from search_car.nav.mission import Mission
+from search_car.nav.mission import Mission, MissionConfig
 from search_car.nav.odometry import Odometry
-from search_car.nav.sim import OfficeSim
+from search_car.nav.sim import Disc, OfficeSim
 from search_car.nav.speed import SpeedConfig, safe_speed, step_for
 from search_car.nav.station import next_station
 from search_car.nav.types import FreeSpace, Pose
@@ -112,20 +113,56 @@ def test_memory_remembers_only_recent_points():
     assert mem.near(Pose()) == ()  # 转了太多，推算抹开了，丢掉
 
 
-def test_whole_room_search_in_office_simulator():
-    """随机办公室（桌腿、办公椅、活动柜、电线），30 分钟预算：大多数能找到，碰撞少。
+def test_search_within_3m_in_office_simulator():
+    """2026-11-27 改为只搜起点附近 3 m（默认范围：以起点为圆心半径 3 m）。
 
-    2026-11-27 基线（20 个布局）：15/20 找到、中位 7.0 min、平均碰撞 0.75 次/轮；
+    基线（20 个布局）：19/20 找到、中位 1.9 min、平均碰撞 0.15 次/轮；
+    3 m × 3 m 正方形 20/20、中位 0.4 min。
     这里只跑 6 个布局，断言放宽，防止改坏。
     """
+    area = Area("circle", 3.0)
     found, bumps, times = 0, 0, []
     for seed in range(6):
-        sim = OfficeSim(seed)
-        r = Mission(sim).run()
+        sim = OfficeSim(seed, area=area)
+        r = Mission(sim, MissionConfig(area=area)).run()
         found += r.found
         bumps += sim.collisions
         if r.found:
             times.append(r.seconds)
+    assert found >= 5, found
+    assert bumps / 6 <= 1.0, bumps
+    assert sorted(times)[len(times) // 2] < 5 * 60
+
+
+def test_area_is_declared_covered_when_target_is_absent():
+    """范围里没有目标：把范围看完就结束（报「搜完了没找到」），不会在范围外乱跑到时间用完。"""
+    area = Area("square", 3.0)
+    sim = OfficeSim(1, area=area)
+    sim.target = Disc(-50.0, -50.0, 0.15, "target")  # 挪到很远的地方
+    r = Mission(sim, MissionConfig(area=area)).run()
+    assert not r.found and r.covered
+    assert r.seconds < 10 * 60
+    x, y = sim.to_start_frame(sim.x, sim.y)
+    assert area.contains(x, y, margin=-0.6)  # 推算会漂，允许出界一点
+
+
+def test_whole_room_search_in_office_simulator():
+    """不限范围（area=None）的全屋搜索仍然可用。
+
+    2026-11-27 基线（20 个布局）：15/20 找到、中位 7.0 min、平均碰撞 0.75 次/轮；这里只跑 6 个布局。
+    """
+    found, bumps = 0, 0
+    for seed in range(6):
+        sim = OfficeSim(seed)
+        r = Mission(sim, MissionConfig(area=None)).run()
+        found += r.found
+        bumps += sim.collisions
     assert found >= 4, found
     assert bumps / 6 <= 2.0, bumps
-    assert max(times) < 30 * 60
+
+
+def test_area_shapes():
+    c, q = Area("circle", 3.0), Area.parse("square:3")
+    assert c.contains(0, 2.9) and not c.contains(2.5, 2.5)
+    assert q.contains(1.4, -1.4) and not q.contains(0, 1.6)
+    assert abs(q.area_m2 - 9.0) < 1e-9

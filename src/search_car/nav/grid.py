@@ -57,14 +57,30 @@ class CoverageGrid:
         for c in seen:
             self.p[c] = self.p.get(c, 1.0) * keep
 
-    def unseen_near(self, x: float, y: float, radius: float) -> float:
-        """(x, y) 周围 radius 内「还没看过」的概率之和：到那里扫一圈大概能看到多少新东西。"""
+    def unseen_near(self, x: float, y: float, radius: float, area=None) -> float:
+        """(x, y) 周围 radius 内「还没看过」的概率之和：到那里扫一圈大概能看到多少新东西。
+
+        area：只算搜索范围里面的格子（范围外的没必要看）。
+        """
         r = math.ceil(radius / self.cfg.cell_m)
         ci, cj = self.cell(x, y)
         total = 0.0
         for i in range(ci - r, ci + r + 1):
             for j in range(cj - r, cj + r + 1):
                 cx, cy = (i + 0.5) * self.cfg.cell_m, (j + 0.5) * self.cfg.cell_m
-                if math.hypot(cx - x, cy - y) <= radius and (i, j) not in self.blocked:
+                if math.hypot(cx - x, cy - y) > radius or (i, j) in self.blocked:
+                    continue
+                if area is None or area.contains(cx, cy):
                     total += self.p.get((i, j), 1.0)
         return total
+
+    def remaining(self, area) -> float:
+        """搜索范围里平均还剩多少「没看过」（0 = 全看过，1 = 一眼没看）；走不通的格子不算。"""
+        c, n = self.cfg.cell_m, math.ceil(area.size_m / self.cfg.cell_m) + 1
+        cells = [
+            (i, j)
+            for i in range(-n, n + 1)
+            for j in range(-n, n + 1)
+            if area.contains((i + 0.5) * c, (j + 0.5) * c) and (i, j) not in self.blocked
+        ]
+        return sum(self.p.get(k, 1.0) for k in cells) / max(len(cells), 1)

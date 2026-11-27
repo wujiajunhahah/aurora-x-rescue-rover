@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from .area import Area
 from .grid import CoverageGrid, GridConfig
 from .local import LocalConfig, choose_heading
 from .memory import LocalMemory, MemoryConfig
@@ -44,6 +46,9 @@ class Robot(Protocol):
 @dataclass(frozen=True)
 class MissionConfig:
     budget_s: float = 30 * 60
+    area: Area | None = Area()  # 搜索范围（默认以起点为圆心 3 m）；None = 不限
+    done_below: float = 0.15  # 范围里平均「没看过」低于它就算搜完
+    repeat_when_done: bool = False  # 搜完没找到：True 清空覆盖重搜（演示用），False 结束
     approach_steps: int = 40
     lost_looks: int = 4  # 靠近时连续这么多眼没看到目标就回去搜索
     stuck_turn_deg: float = 45.0  # 前方全堵时原地转这么多再看
@@ -65,6 +70,7 @@ class Result:
     seconds: float = 0.0
     stations: int = 0
     blocked_stops: int = 0  # 被固件急停拦下的次数
+    covered: bool = False  # 范围已经搜完
     events: list[str] = field(default_factory=list)
 
 
@@ -88,15 +94,31 @@ class Mission:
             self.grid.mark_view(pose, seen.free)
             if seen.target is not None and self._approach(seen.target):
                 break
-            hop = next_station(self.grid, pose, seen.free, self.cfg.station)
-            if hop is None:  # 附近都看过了：往最空的方向走，换个地方
-                hop = max(seen.free.items(), key=lambda bd: bd[1], default=(180.0, 0.5))
-                hop = (hop[0], min(self.cfg.station.hop_max_m, hop[1] - 0.3))
-                self._log(f"nothing new nearby, moving to open space at {hop[0]:+.0f} deg")
+            area = self.cfg.area
+            if area is not None and self.grid.remaining(area) < self.cfg.done_below:
+                r.covered = True
+                self._log("search area covered, target not found")
+                if not self.cfg.repeat_when_done:
+                    break
+                self.grid = CoverageGrid(self.cfg.grid)
+            hop = next_station(self.grid, pose, seen.free, self.cfg.station, area)
+            if hop is None:
+                hop = self._fallback_hop(seen)
             if self._drive(*hop):
                 break
         r.seconds = self.robot.clock()
         return r
+
+    def _fallback_hop(self, seen: Seen) -> tuple[float, float]:
+        """附近都看过了：有范围就往范围中心走，没有就往最空的方向走，换个地方再扫。"""
+        pose = self.odo.pose
+        if self.cfg.area is not None and math.hypot(pose.x, pose.y) > 0.3:
+            home = wrap(math.degrees(math.atan2(-pose.x, -pose.y)) - pose.heading)
+            self._log(f"nothing new nearby, heading back toward the area center ({home:+.0f} deg)")
+            return home, min(self.cfg.station.hop_max_m, math.hypot(pose.x, pose.y))
+        b, d = max(seen.free.items(), key=lambda bd: bd[1], default=(180.0, 0.8))
+        self._log(f"nothing new nearby, moving to open space at {b:+.0f} deg")
+        return b, max(0.0, min(self.cfg.station.hop_max_m, d - 0.3))
 
     # ---------------- 行驶与靠近 ----------------
     def _turn(self, deg: float) -> None:
@@ -122,6 +144,10 @@ class Mission:
             if pick is None:
                 self._turn(self.cfg.stuck_turn_deg if goal >= 0 else -self.cfg.stuck_turn_deg)
                 continue
+            area = self.cfg.area
+            if area is not None and not area.contains(*self.odo.pose.ahead(pick[0], 0.3)):
+                self._log("reached the edge of the search area")
+                return False
             if not self._step(*pick):
                 return False
         return False
