@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import math
+import statistics
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -113,7 +114,11 @@ class PatrolConfig:
     approach_realign_deg: float = 8.0  # 靠近中偏差超过它就先原地修正（麦轮前进会偏航，每步都看）
     approach_max_steps: int = 60
     close_size: float = 0.45  # 尺寸超过它算「很近」（人约 1 m 内）
-    arrive_box_h: float | None = None  # 设了就加一条视觉到达：框高 ≥ 它且对准时停车（小目标用）
+    arrive_box_h: float | None = (
+        None  # 设了就加一条视觉到达：框高 ≥ 它就算到了（超声波测不到的细目标）
+    )
+    arrive_frames: int = 1  # 连续几帧框高都够才算视觉到达（贴近时框会跳，人偶用 2）
+    final_steps: int = 0  # 视觉到达后再直走几小步（不再修正方向），想停得更近时用
     approach_blind_steps: int = 6  # 很近时只拍到腿、检测不到，最多再盲走几步（固件闸门兜底）
     # 「没走动」判定：前进前后画面签名的差异小于 max(stall_floor, stall_noise_k × 静止时的噪声)，
     # 且检测框没有变大（stall_growth），就认为车被固件闸门停住了
@@ -219,6 +224,8 @@ class _State:
     approach_steps: int = 0
     stall: int = 0
     blind: int = 0
+    full: int = 0  # 连续几帧框高达到视觉到达
+    final_left: int = -1  # ≥ 0：已视觉到达，还剩几小步直走
     stall_check: bool = False
 
 
@@ -969,6 +976,7 @@ class Patrol:
             return
         self._event(msg)
         self.s.phase, self.s.approach_steps, self.s.stall, self.s.blind = "APPROACH", 0, 0, 0
+        self.s.full, self.s.final_left, self._recent_e = 0, -1, []
         self._arm(self.cfg.arrive_cm)
         self.act.signal("approach")
         self._forward(now)
@@ -1005,6 +1013,9 @@ class Patrol:
         if self.s.approach_steps >= self.cfg.approach_max_steps:
             self._finish("ABORTED", "Approach took too many steps")
             return
+        if self.s.final_left >= 0:  # 已视觉到达：直走最后几小步就停，不再看框（贴近时框会乱跳）
+            self._final_step(now)
+            return
         if det is None:
             if (
                 self.last_size >= self.cfg.close_size
@@ -1020,14 +1031,36 @@ class Patrol:
         self.last_size = self._size(det)
         e = self._offset(det)
         self.target_rel = e
-        if abs(e) > max(self.cfg.approach_realign_deg, 0.8 * self.turn.deg(self.cfg.min_pulse_ms)):
+        full = bool(self.cfg.arrive_box_h) and det.h >= self.cfg.arrive_box_h
+        self.s.full = self.s.full + 1 if full else 0
+        if self.s.full >= self.cfg.arrive_frames:  # 视觉到达：超声波可能测不到细目标，靠框高判断
+            self._event(f"Target fills {det.h:.0%} of the frame")
+            self.s.final_left = self.cfg.final_steps
+            self._final_step(now)
+            return
+        limit = max(self.cfg.approach_realign_deg, 0.8 * self.turn.deg(self.cfg.min_pulse_ms))
+        self._recent_e = (self._recent_e + [e])[-3:]
+        if self.last_size >= self.cfg.close_size:
+            # 很近时框忽宽忽窄、中心乱跳（真车单帧 ±10~23°），按单帧修正只会来回扭：
+            # 用最近 3 帧的中位数，门槛放宽一半；真偏了照样修，免得斜着蹭过去超声波测不到
+            e = statistics.median(self._recent_e)
+            limit *= 1.5
+        if abs(e) > limit:
             self.s.message = f"Drifted {e:+.0f} deg, correcting before moving on"
-            self._start_rotation(now, self.cfg.align_gain * e)
-        elif self.cfg.arrive_box_h and det.h >= self.cfg.arrive_box_h:
-            self.act.stop()  # 视觉到达：小目标超声波可能测不到，靠框高判断
-            self._finish("ARRIVED", f"Arrived: target fills {det.h:.0%} of the frame", "arrived")
+            turn = self.cfg.align_gain * e
+            self._recent_e = [x - turn for x in self._recent_e]  # 车头转过去了，记下的偏差跟着变
+            self._start_rotation(now, turn)
         else:
             self._forward(now)
+
+    def _final_step(self, now: float) -> None:
+        if self.s.final_left <= 0:
+            self.act.stop()
+            self._finish("ARRIVED", "Arrived: target fills the frame", "arrived")
+            return
+        self.s.final_left -= 1
+        self._forward(now)
+        self.s.message = f"Almost there, {self.s.final_left + 1} short step(s) to go"
 
     def _approach_lost(self, now: float, why: str) -> None:
         self._arm(0)

@@ -728,3 +728,38 @@ def test_confident_target_in_view_overrides_wrong_expectation():
     _feed(patrol, t, Detection(cx, 0.5, 0.3, 0.9, 0.6, "mannequin"))
     assert any("not" in e and "as expected" in e for e in patrol.events), patrol.events[-3:]
     assert patrol.s.message.startswith("Target at +16 deg"), patrol.s.message  # 朝 +16° 转
+
+
+def _approach_until_fresh(patrol, t):
+    """把前进脉冲走完、等到下一帧算新鲜。"""
+    for _ in range(40):
+        t += 0.05
+        patrol.step(t)
+    return max(t, patrol.s.ready_at + 0.05)
+
+
+def test_mannequin_arrives_visually_and_stops_wiggling_up_close():
+    """真车 20261126_192742 第 2 轮：框高占满画面 10 多步，超声波测不到细腿没停车，
+    框中心在 0.17~0.87 间乱跳，车来回修正 ±10~23°。
+    现在：不再修正方向，框高连续 2 帧够了就直走 2 小步停车。
+    """
+    act = _Recorder()
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    patrol._aligned(0.0, "test")
+    t = 0.0
+    boxes = [(0.75, 0.88), (0.87, 0.97), (0.43, 1.0), (0.39, 1.0), (0.56, 0.95), (0.5, 0.98)]
+    for cx, h in boxes:
+        t = _approach_until_fresh(patrol, t)
+        _feed(patrol, t, Detection(cx, 0.5, 0.5, h, 0.6, "mannequin"))
+        if patrol.s.phase == "ARRIVED":
+            break
+    for _ in range(3):  # 最后两小步不看框
+        if patrol.s.phase == "ARRIVED":
+            break
+        t = _approach_until_fresh(patrol, t)
+        _feed(patrol, t, None)
+    assert patrol.s.phase == "ARRIVED", patrol.events[-4:]
+    turns = [m for m in act.moves if m[0] == "rotate"]
+    assert len(turns) <= 1, act.moves  # 单帧乱跳不再来回扭（真车这一段修正了 9 次）
+    assert any("fills" in e for e in patrol.events)

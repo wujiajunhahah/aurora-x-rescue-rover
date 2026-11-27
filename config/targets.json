@@ -12,7 +12,7 @@
     "patrol": {}
   },
   "mannequin": {
-    "note": "木质人偶（最终演示目标），不装膜用这个。细长：按框高判断远近（2026-11-26 真车：按框宽时贴近人偶框宽只有 0.32，没进「很近」就跟丢）；固件超声波 20 cm 停车（固件 15 cm 急停兜底；40 cm 时用户嫌远）。检不出就训练 models/mannequin.pt",
+    "note": "木质人偶（最终演示目标），不装膜用这个。细长：按框高判断远近。到达：框高连续 2 帧 ≥ 95% 后再直走 2 小步停车（人偶腿细，超声波常测不到：2026-11-26 19:27 框占满画面 10 多步没停）；固件超声波 20 cm 兜底。检不出就训练 models/mannequin.pt",
     "detector": {
       "kind": "yolo",
       "weights": "yolo26n.pt",
@@ -30,7 +30,10 @@
         400,
         250
       ],
-      "arrive_cm": 20
+      "arrive_cm": 20,
+      "arrive_box_h": 0.95,
+      "arrive_frames": 2,
+      "final_steps": 2
     }
   },
   "mannequin-cv": {
