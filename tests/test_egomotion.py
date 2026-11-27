@@ -1,9 +1,9 @@
 """从画面估计车自身运动：用合成图像验证（已知答案）。"""
 
-import numpy as np
 import pytest
 
-cv2 = pytest.importorskip("cv2")  # CI 不装 OpenCV
+np = pytest.importorskip("numpy")  # CI 不装 numpy / OpenCV
+cv2 = pytest.importorskip("cv2")
 
 from search_car.egomotion import focus_of_expansion, image_change, image_shift  # noqa: E402
 

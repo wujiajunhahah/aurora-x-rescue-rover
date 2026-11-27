@@ -1,8 +1,9 @@
-import cv2
-import numpy as np
 import pytest
 
-from search_car.enhance import FrameEnhancer, mannequin_114_input, wiener_deblur
+np = pytest.importorskip("numpy")  # CI 不装 numpy / OpenCV
+cv2 = pytest.importorskip("cv2")
+
+from search_car.enhance import FrameEnhancer, mannequin_114_input, wiener_deblur  # noqa: E402
 
 
 def test_disabled_enhancement_preserves_pixels():

@@ -10,12 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
-
 
 def image_shift(a, b) -> tuple[float, float]:
     """b 相对 a 的水平平移（像素）和置信度。"""
     import cv2
+    import numpy as np  # 用到时才导入：控制台其他部分和 CI 不依赖 numpy
 
     win = cv2.createHanningWindow(a.shape[::-1], cv2.CV_32F)
     # OpenCV 5 的 phaseCorrelate 会把窗函数原地乘进输入图像，必须传副本
@@ -26,6 +25,7 @@ def image_shift(a, b) -> tuple[float, float]:
 def image_change(a, b) -> float:
     """两帧 32×24 缩略图的平均灰度差（0~1）：车动了就大，静止时只有噪声。"""
     import cv2
+    import numpy as np  # 用到时才导入：控制台其他部分和 CI 不依赖 numpy
 
     sa, sb = (
         cv2.resize(np.float32(x), (32, 24), interpolation=cv2.INTER_AREA) / 255 for x in (a, b)
@@ -49,6 +49,7 @@ def focus_of_expansion(a, b, min_tracks: int = 12) -> Expansion | None:
     迭代两次剔除离群的光流（地面反光、运动物体）。特征点或位移不够时返回 None。
     """
     import cv2
+    import numpy as np  # 用到时才导入：控制台其他部分和 CI 不依赖 numpy
 
     g0, g1 = np.uint8(np.clip(a, 0, 255)), np.uint8(np.clip(b, 0, 255))
     p0 = cv2.goodFeaturesToTrack(g0, maxCorners=300, qualityLevel=0.01, minDistance=6)
