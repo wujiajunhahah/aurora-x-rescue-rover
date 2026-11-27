@@ -1,6 +1,16 @@
 import pytest
 
-from search_car.protocol import Motion, encode_motion, encode_servo
+from search_car.protocol import (
+    Light,
+    Motion,
+    encode_arrival,
+    encode_estop_distance,
+    encode_light,
+    encode_motion,
+    encode_servo,
+    encode_sound,
+    encode_watchdog,
+)
 
 
 @pytest.mark.parametrize(
@@ -33,3 +43,28 @@ def test_encode_servo(angle, expected):
 def test_encode_servo_out_of_range(angle):
     with pytest.raises(ValueError):
         encode_servo(angle)
+
+
+def test_encode_pulse_and_speed():
+    assert encode_motion(Motion.ROTATE_LEFT, ms=250) == "$5,250,0,0#"
+    assert encode_motion(Motion.FORWARD, ms=300, speed=60) == "$1,300,60,0#"
+    with pytest.raises(ValueError):
+        encode_motion(Motion.FORWARD, ms=1500)
+    with pytest.raises(ValueError):
+        encode_motion(Motion.FORWARD, speed=300)
+
+
+def test_encode_firmware_settings():
+    assert encode_watchdog(600) == "$W600#"
+    assert encode_estop_distance(15) == "$U15#"
+    with pytest.raises(ValueError):
+        encode_watchdog(-1)
+
+
+def test_encode_signals():
+    assert encode_light(Light.ARRIVED) == "$L4#"
+    assert encode_light(Light.OFF) == "$L0#"
+    assert encode_sound(False) == "$S0#"
+    assert encode_arrival(40) == "$A40#"
+    with pytest.raises(ValueError):
+        encode_arrival(500)

@@ -53,6 +53,38 @@
 unsigned int uCurCarState = 0;
 unsigned int uPreCarState = 0;
 unsigned int uCurServoAngle = 90;
+
+// ---- 本项目固件 v2：带时长的脉冲、超时停车、超声波急停 ----
+// 指令 $<动作>,<毫秒>,<速度>,0#：毫秒>0 时到点自动停车；速度>0 时覆盖默认速度。手机 APP 发的是 0，行为不变。
+// $W<毫秒># 设置超时停车（0 关闭，默认关闭以兼容手机 APP）；$U<厘米># 设置前进急停距离（0 关闭）。
+#define TRIG_PIN 11  // 原理图 J15：TRIG=D11，ECHO=D12
+#define ECHO_PIN 12
+unsigned long ulPulseUntil = 0;   // 脉冲结束时刻，0 表示持续运动
+unsigned long ulLastCmdMs = 0;    // 最近一次收到运动指令的时刻
+unsigned int uWatchdogMs = 0;     // 超时停车
+unsigned int uEstopCm = 15;       // 前进急停距离
+int iCmdSpeed = 0;                // 本条指令的速度，0 表示用默认 iCarSpeed
+int iPreSpeed = 0;
+unsigned long ulLastSonarMs = 0;
+bool bForwardBlocked = false;     // 急停后禁止继续前进，直到收到非前进指令
+
+// ---- 固件 v2：到达闸门与板载声光（$A / $L / $S） ----
+// $A<厘米>#：电脑在「靠近」阶段开启；前进时超声波读数小于它就停车、锁住前进并播放「到达」灯语。$A0# 关闭并解锁。
+// 只有开启闸门时才会响警笛；平时的保护停车（$U 急停、超时、丢目标）不会触发到达提示（D-007）。
+// $L<n>#：0 关 / 1 搜索 / 2 发现 / 3 靠近 / 4 到达 / 5 保护停车。$S0# 静音，$S1# 恢复声音。
+// 蜂鸣器在 D10 = Timer1 的 OC1B，用硬件定时器出方波（不能用 tone()：红外库占用 Timer2）。
+enum LightPattern { L_OFF, L_SEARCH, L_FOUND, L_APPROACH, L_ARRIVED, L_STOPPED };
+unsigned int uArriveCm = 0;
+bool bArrived = false;
+uint8_t uPattern = L_OFF;
+unsigned long ulPatternStart = 0;
+unsigned long ulLastLightMs = 0;
+uint32_t ulLastColor = 1;         // 1 不是有效颜色，保证第一次刷新
+int iLastLogo = -1;
+unsigned int uLastHz = 0;
+bool bMuted = true;              // 默认静音：只亮灯不响，控制台里可以打开声音（$S1#）
+#define SIREN_LOW_HZ 900          // 两音警笛的高低音；小蜂鸣器在 1~3 kHz 更响
+#define SIREN_HIGH_HZ 1300
 unsigned int uPreServoAngle = 0;
 
 // 定义数据，如数组，标志位等 Define data such as arrays, flag bits, etc
@@ -144,10 +176,16 @@ void parseSerialData(char* dataBuffer);                                         
 void setServoAngle(uint8_t servoPin, int angle);                                               // 设置舵机旋转角度 Set the servo rotation angle
 void WiFi_Control();                                                                           // WiFi遥控小车 WiFi control car function
 void set_Car_Mode();                                                                           // 设置小车遥控模式 Set the car remote control mode
+float getDistanceCm();                                                                         // v2：超声波测距
+void buzzerTone(unsigned int hz);                                                              // v2：蜂鸣器硬件方波
+void setLightPattern(uint8_t p);                                                               // v2：切换灯语
+void updateLights();                                                                           // v2：灯语动画
 
 void setup() {
   Serial.begin(115200);                                   // 初始化I2C通讯 Initialize I2C communication
   IrReceiver.begin(IR_RECEIVE_PIN, ENABLE_LED_FEEDBACK);  // 初始化红外接收器 Initialize the infrared receiver
+  pinMode(TRIG_PIN, OUTPUT);  // v2：超声波
+  pinMode(ECHO_PIN, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);                            // 设置蜂鸣器引脚输出模式 Set the buzzer pin output mode
   Wire.begin();                                           // 初始化I2C通讯 Initialize I2C communication
   delay(1000);                                            // 如果小车功能异常，可以增加这个延时 If the function is abnormal, you can increase the delay
@@ -337,6 +375,7 @@ void setRGBColor(ColorType color) {
  * @retval 无 None
  */
 void setBuzzerSound() {
+  if (bMuted) return;  // v2：静音时遥控器/按键也不响
   for (int i = 0; i < 50; i++) {
     digitalWrite(BUZZER_PIN, HIGH);
     delay(1);
@@ -517,6 +556,17 @@ void parseSerialData(char* dataBuffer) {
       if (dataBuffer[0] == 'B') {
         memcpy(Data_Servo, dataBuffer + 1, 3);
         uCurServoAngle = strtol(Data_Servo, NULL, 10);
+      } else if (dataBuffer[0] == 'W') {  // v2：超时停车
+        uWatchdogMs = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 5000);
+      } else if (dataBuffer[0] == 'U') {  // v2：急停距离
+        uEstopCm = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 200);
+      } else if (dataBuffer[0] == 'A') {  // v2：到达闸门
+        uArriveCm = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 200);
+        if (uArriveCm == 0) bArrived = false;
+      } else if (dataBuffer[0] == 'L') {  // v2：灯语
+        setLightPattern(constrain(strtol(dataBuffer + 1, NULL, 10), 0, 5));
+      } else if (dataBuffer[0] == 'S') {  // v2：声音开关
+        bMuted = strtol(dataBuffer + 1, NULL, 10) == 0;
       }
       // memcpy(Data_Servo, dataBuffer + 1, 3);
       // uCurServoAngle = strtol(Data_Servo, NULL, 10);
@@ -527,6 +577,15 @@ void parseSerialData(char* dataBuffer) {
       // Serial.print("Car state:");
       // Serial.println(strtol(Data_Array[0], NULL, 10));
       uCurCarState = strtol(Data_Array[0], NULL, 10);  // Control the car status
+      // v2：第 2、3 个字段为脉冲时长和速度（官方 APP 发 0）
+      long lMs = DataArraySize > 1 ? strtol(Data_Array[1], NULL, 10) : 0;
+      long lSpeed = DataArraySize > 2 ? strtol(Data_Array[2], NULL, 10) : 0;
+      lMs = constrain(lMs, 0, 1000);
+      ulPulseUntil = lMs > 0 ? millis() + lMs : 0;
+      if (ulPulseUntil == 0 && lMs > 0) ulPulseUntil = 1;  // millis 回绕时避免 0 被当成「持续」
+      iCmdSpeed = constrain(lSpeed, 0, 255);
+      if (uCurCarState != FORWARD) bForwardBlocked = false;
+      ulLastCmdMs = millis();
     }
     memset(Data_Servo, 0, sizeof(Data_Servo));
     memset(Data_Array, 0, sizeof(Data_Array));
@@ -578,16 +637,149 @@ void setServoAngle(uint8_t servoPin, int angle) {
  */
 void WiFi_Control() {
   parseSerialData(recData());  // Parse the serial port data after processing
+  unsigned long now = millis();
+  bool moving = uCurCarState >= FORWARD && uCurCarState <= RIGHT_ROTATE;
+  // v2：脉冲到时停车
+  if (ulPulseUntil && (long)(now - ulPulseUntil) >= 0) {
+    uCurCarState = STOP;
+    ulPulseUntil = 0;
+  }
+  // v2：超时停车（只针对持续运动；脉冲有自己的结束时刻）
+  if (uWatchdogMs && moving && !ulPulseUntil && now - ulLastCmdMs > uWatchdogMs) {
+    uCurCarState = STOP;
+  }
+  // v2：前进时每 60 ms 测一次距离：到达闸门开启且到了设定距离 → 到达；更近 → 急停（pulseIn 最多等 12 ms，约 2 m）
+  if ((uEstopCm || uArriveCm) && uCurCarState == FORWARD && now - ulLastSonarMs >= 60) {
+    ulLastSonarMs = now;
+    float fDist = getDistanceCm();
+    if (fDist > 0 && uArriveCm && fDist < uArriveCm && !bArrived) {
+      bArrived = true;
+      ulPulseUntil = 0;
+      setLightPattern(L_ARRIVED);
+    } else if (fDist > 0 && fDist < uEstopCm) {
+      bForwardBlocked = true;
+      ulPulseUntil = 0;
+    }
+  }
+  if ((bForwardBlocked || bArrived) && uCurCarState == FORWARD) {
+    uCurCarState = STOP;
+  }
+  int iSpeed = iCmdSpeed > 0 ? iCmdSpeed : iCarSpeed;
   // Print the car status and control the car
-  if (uCurCarState != uPreCarState) {
-    setCarMove(uCurCarState, iCarSpeed);
+  if (uCurCarState != uPreCarState || iSpeed != iPreSpeed) {
+    setCarMove(uCurCarState, iSpeed);
     uPreCarState = uCurCarState;
+    iPreSpeed = iSpeed;
   }
   // Print and control the Servo roate angle
   if (uCurServoAngle != uPreServoAngle) {
     setServoAngle(Servo1_PIN, uCurServoAngle);
     uPreServoAngle = uCurServoAngle;
   }
+  updateLights();  // v2：灯语动画（不阻塞）
+}
+
+/**
+ * @brief v2：蜂鸣器硬件方波（Timer1 CTC，OC1B=D10 翻转），hz=0 关闭
+ */
+void buzzerTone(unsigned int hz) {
+  if (hz == uLastHz) return;
+  uLastHz = hz;
+  if (hz == 0) {
+    TCCR1A = 0;
+    TCCR1B = 0;
+    digitalWrite(BUZZER_PIN, LOW);
+    return;
+  }
+  TCCR1A = _BV(COM1B0);                // 比较匹配时翻转 OC1B
+  TCCR1B = _BV(WGM12) | _BV(CS11);     // CTC，TOP=OCR1A，8 分频
+  OCR1A = (F_CPU / 16UL) / hz - 1;     // f = F_CPU / (2 * 8 * (1 + OCR1A))
+  OCR1B = 0;
+}
+
+/**
+ * @brief v2：切换灯语；「到达」在播放中重复收到时不重新开始，避免电脑和固件各触发一次
+ */
+void setLightPattern(uint8_t p) {
+  if (p == L_ARRIVED && uPattern == L_ARRIVED && millis() - ulPatternStart < 6000) return;
+  uPattern = p;
+  ulPatternStart = millis();
+  ulLastLightMs = 0;
+}
+
+/**
+ * @brief v2：每 25 ms 更新一次 RGB、Logo 灯和蜂鸣器
+ */
+void updateLights() {
+  unsigned long ms = millis();
+  if (ms - ulLastLightMs < 25) return;
+  ulLastLightMs = ms;
+  unsigned long t = ms - ulPatternStart;
+  uint32_t color = 0;
+  int logo = 0;
+  unsigned int hz = 0;
+  switch (uPattern) {
+    case L_SEARCH: {  // 蓝色慢呼吸，Logo 同步：正在巡检
+      unsigned int ph = t % 2000;
+      uint8_t b = ph < 1000 ? ph * 90UL / 1000 : (2000 - ph) * 90UL / 1000;
+      color = RGB.Color(0, 0, b);
+      logo = b * 45;
+      break;
+    }
+    case L_FOUND: {  // 黄灯 4 Hz 快闪 1.2 s + 两声短鸣，之后黄灯常亮：发现目标
+      bool on = t < 1200 ? (t / 125) % 2 == 0 : true;
+      color = on ? RGB.Color(255, 150, 0) : 0;
+      logo = on ? 4095 : 0;
+      hz = (t < 90 || (t >= 180 && t < 270)) ? 1800 : 0;
+      break;
+    }
+    case L_APPROACH:  // 青色常亮，Logo 2 Hz 闪：正在靠近
+      color = RGB.Color(0, 170, 255);
+      logo = (t / 250) % 2 ? 4095 : 0;
+      break;
+    case L_ARRIVED:  // 红蓝交替 + 两音警笛 3.2 s，之后绿灯常亮：已到达（救护车）
+      if (t < 3200) {
+        bool red = (t / 200) % 2 == 0;
+        color = red ? RGB.Color(255, 0, 0) : RGB.Color(0, 0, 255);
+        logo = red ? 4095 : 0;
+        hz = (t / 400) % 2 == 0 ? SIREN_LOW_HZ : SIREN_HIGH_HZ;
+      } else {
+        color = RGB.Color(0, 255, 0);
+        logo = 4095;
+      }
+      break;
+    case L_STOPPED:  // 琥珀色慢闪 + 一声低音：保护停车（刻意和「到达」区分）
+      color = (t / 500) % 2 == 0 ? RGB.Color(255, 80, 0) : 0;
+      hz = t < 300 ? 330 : 0;
+      break;
+    default:
+      break;
+  }
+  if (color != ulLastColor) {
+    RGB.setPixelColor(0, color);
+    RGB.show();
+    ulLastColor = color;
+  }
+  if (logo != iLastLogo) {
+    pwm.setPWM(LED_PIN, 0, logo);
+    iLastLogo = logo;
+  }
+  buzzerTone(bMuted ? 0 : hz);
+}
+
+/**
+ * @brief v2：超声波测距 Ultrasonic distance (cm)
+ * @retval 距离（厘米），没有回波返回 -1
+ */
+float getDistanceCm() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+  unsigned long ulDuration = pulseIn(ECHO_PIN, HIGH, 12000UL);
+  if (ulDuration == 0) return -1;
+  return ulDuration * 0.034 / 2;
 }
 
 /**

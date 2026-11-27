@@ -1,0 +1,9 @@
+{
+  "name": "Search car console",
+  "short_name": "Car",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "start_url": "./"
+}
