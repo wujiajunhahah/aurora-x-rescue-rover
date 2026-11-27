@@ -73,9 +73,12 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mock", action="store_true", help="用模拟器演练（距离用 --dists 假装量过）")
     ap.add_argument("--dists", default="", help="演练用：逗号分隔的厘米数，不提问")
+    ap.add_argument("--out", help="结果放这个目录（一键离线会话用）")
     a = ap.parse_args()
 
-    out = ROOT / "captures" / "depth_check" / time.strftime("%Y%m%d_%H%M%S")
+    out = (
+        Path(a.out) if a.out else ROOT / "captures" / "depth_check" / time.strftime("%Y%m%d_%H%M%S")
+    )
     out.mkdir(parents=True, exist_ok=True)
     if not a.mock:
         print("\n".join(preflight()))

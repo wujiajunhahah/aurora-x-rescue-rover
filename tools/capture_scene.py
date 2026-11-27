@@ -108,9 +108,10 @@ def main() -> None:
     ap.add_argument(
         "--turns", type=int, default=1, help="原地转几个朝向拍（4 = 每 90° 一次）；1 = 车不动"
     )
+    ap.add_argument("--out", help="结果放这个目录（一键离线会话用）")
     a = ap.parse_args()
 
-    out = ROOT / "captures" / "scenes" / time.strftime("%Y%m%d_%H%M%S")
+    out = Path(a.out) if a.out else ROOT / "captures" / "scenes" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     if not a.mock:
         print("\n".join(preflight()))

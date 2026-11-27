@@ -33,6 +33,7 @@ class ConsoleRobotConfig:
     max_turn_chunk_deg: float = 30.0  # 原地转身每段最多转多少
     stall_change: float = 2.0  # 前进前后画面平均灰度差小于它 = 没走动（被拦下）
     default_speed: int = 75  # 控制台脉冲的固件默认速度
+    max_pulse_ms: int = 1000  # 控制台单个脉冲上限（link.MAX_PULSE_MS）：更长的拆成几段
 
 
 class ConsoleRobot:
@@ -171,10 +172,7 @@ class ConsoleRobot:
         v = self.cfg.default_speed * self.speed.m_per_s_per_unit
         ms = max(60, int(step.dist_m / v * 1000))
         before = self._small(self._frame())
-        ok = self._post("/api/pulse", {"motion": "forward", "ms": ms})
-        if not ok.get("ok"):
-            raise RuntimeError(f"forward refused: {ok}")
-        self._wait_idle(self.cfg.settle_s)
+        self._pulses("forward", ms)
         frame, _ = self._fresh(before)
         moved = abs(self._small(frame) - before).mean() > self.cfg.stall_change
         if not moved:
@@ -185,8 +183,17 @@ class ConsoleRobot:
 
     def backward(self, dist_m: float) -> None:
         v = self.cfg.default_speed * self.speed.m_per_s_per_unit
-        self._post("/api/pulse", {"motion": "backward", "ms": max(60, int(dist_m / v * 1000))})
-        self._wait_idle(self.cfg.settle_s)
+        self._pulses("backward", max(60, int(dist_m / v * 1000)))
+
+    def _pulses(self, motion: str, ms: int) -> None:
+        """控制台会把超过上限的脉冲截短（车少走、推算以为走够了）：拆成几段依次发。"""
+        while ms > 0:
+            chunk = min(ms, self.cfg.max_pulse_ms)
+            ok = self._post("/api/pulse", {"motion": motion, "ms": chunk})
+            if not ok.get("ok"):
+                raise RuntimeError(f"{motion} refused: {ok}")
+            self._wait_idle(self.cfg.settle_s if chunk == ms else 0.05)
+            ms -= chunk
 
     def clock(self) -> float:
         return time.monotonic() - self.t0

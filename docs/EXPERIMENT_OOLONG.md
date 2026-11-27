@@ -34,6 +34,17 @@
   ```
 
 ## 2. 一键测试（推荐）
+**导航全测（识别以外、计划阶段 1~5 一次测完，不需要外网）**：
+```bash
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/offline_session.py
+```
+每一步开始前说明怎么摆、确认安全（回车开始 / s 跳过 / q 结束），需要卷尺量的会提示输入；Ctrl+C = 急停，之后可以接着下一步。
+步骤：环境 → 深度测距（车不动）→ 原地 360° 素材 → 转动/前进曲线 → 急停距离 ×3 → 直走偏航 ×3 → 避障走 2 m ×3 →
+3×3 m 站点巡航 3 min → 3×3 m 找人偶 ×5 → 旧巡检基线 ×1。只跑其中几步：`--steps depth,brake,straight`。
+要准备：纸箱、卷尺、胶带、人偶、模糊膜、3×3 m 场地。记录在 `captures/sessions/offline_<时间>/`（`report.md` 带验收判定，
+`session.json` 全部数据，每步一个文件夹，导航每一帧都存了可回放）。演练：`--mock --yes --quick`。
+
+只找目标（旧巡检，空地）：
 找瓶子：
 ```bash
 cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py

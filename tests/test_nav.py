@@ -228,3 +228,18 @@ def test_depth_rule_finds_the_base_of_an_upright_obstacle():
     hits = [(b, d) for b, d in fs.items() if d < fs.max_range - 0.01]
     assert hits and all(abs(d - expect) < 0.06 for _, d in hits), (expect, hits)
     assert all(-14 < b < -3 for b, _ in hits)
+
+
+def test_walk_two_metres_avoiding_obstacles():
+    """阶段 3（避障行驶，不找目标）：朝起点车头走 2 m，多数布局走出 1.5 m、几乎不碰。"""
+    ok, bumps = 0, 0
+    for seed in range(8):
+        sim = OfficeSim(seed)
+        m = Mission(sim, MissionConfig(area=None, budget_s=120))
+        r = m.walk(2.0)
+        assert not r.found  # 看到目标也不去靠近
+        x, y = sim.to_start_frame(sim.x, sim.y)
+        ok += math.hypot(x, y) >= 1.5
+        bumps += sim.collisions
+    assert ok >= 5, ok
+    assert bumps <= 2, bumps

@@ -46,3 +46,13 @@ def test_console_robot_drives_the_console(console):
     assert "$1," in cmds  # 前进脉冲
     robot.stop()
     assert app.ctl.estopped
+
+
+def test_long_forward_is_split_into_allowed_pulses(console):
+    """控制台单个脉冲最多 1000 ms：0.3 m（约 1.8 s）要拆成 2 段，不能被截短。"""
+    app, base = console
+    robot = ConsoleRobot(base, lambda frame: OPEN, ConsoleRobotConfig(fresh_timeout_s=1.0))
+    n0 = len(app.ctl.log)
+    robot.forward(Step(0.3, 75, 1764))
+    fwd = [m for _, m in app.ctl.log[n0:] if m.startswith("$1,")]
+    assert len(fwd) >= 2, fwd

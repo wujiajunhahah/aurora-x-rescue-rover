@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from .area import Area
@@ -73,6 +73,7 @@ class Result:
     stations: int = 0
     blocked_stops: int = 0  # 被固件急停拦下的次数
     covered: bool = False  # 范围已经搜完
+    travelled_m: float = 0.0  # 推算的累计路程（后退也算）
     events: list[str] = field(default_factory=list)
 
 
@@ -84,6 +85,7 @@ class Mission:
         self.memory = LocalMemory(cfg.memory)
         self.result = Result()
         self._bumps: list[tuple[float, int]] = []  # (世界方位, 还记几步)
+        self._seek = True  # False：看到目标也不理（只验收避障行驶）
 
     # ---------------- 主循环 ----------------
     def run(self) -> Result:
@@ -108,7 +110,26 @@ class Mission:
                 hop = self._fallback_hop(seen)
             if self._drive(*hop):
                 break
-        r.seconds = self.robot.clock()
+        r.seconds, r.travelled_m = self.robot.clock(), self.odo.travelled
+        return r
+
+    def walk(self, dist_m: float, tries: int = 6) -> Result:
+        """阶段 3 验收：不找目标、不划范围，朝起点车头方向走 dist_m 米（每步避障，被拦就后退绕开）。
+
+        每次 ``_drive`` 被拦或走不通就结束，所以按剩余路程重试几次；方向始终是起点车头方向。
+        """
+        r, goal0 = self.result, self.odo.pose.heading
+        self._seek = False
+        start = self.odo.travelled
+        for _ in range(tries):
+            left = dist_m - (self.odo.travelled - start)
+            if left <= 0.05 or self.robot.clock() >= self.cfg.budget_s:
+                break
+            if self._drive(wrap(goal0 - self.odo.pose.heading), left):
+                break
+        r.seconds, r.travelled_m = self.robot.clock(), self.odo.travelled
+        pose = self.odo.pose
+        self._log(f"walk done: dead-reckoned at ({pose.x:+.2f}, {pose.y:+.2f}) m")
         return r
 
     def _fallback_hop(self, seen: Seen) -> tuple[float, float]:
@@ -176,7 +197,7 @@ class Mission:
         """每看一眼都记进短期障碍物记忆（补摄像头两侧的盲区）。"""
         self.memory.forget(self.odo.travelled, self.odo.turned)
         self.memory.add(self.odo.pose, seen.free, self.odo.travelled, self.odo.turned)
-        return seen
+        return seen if self._seek else replace(seen, target=None, target_close=False)
 
     def _near(self) -> tuple[tuple[float, float], ...]:
         return self.memory.near(self.odo.pose)

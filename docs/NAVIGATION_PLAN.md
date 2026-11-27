@@ -200,6 +200,25 @@
   CPU 约 200 ms/帧（252 px 输入）。**距离准不准还没在真车上量过**。
 - 下一步（真车，车不动）：在已知距离摆障碍物，用卷尺量，对比深度法给出的距离。
 
+## 11. 一键离线全测（2026-11-27）
+
+`tools/offline_session.py` 把第 5 节阶段 1~5 要上车测的数据一次测完（阶段 0 要改固件上传，不含）：
+
+| 步骤 | 对应阶段 | 测什么 / 怎么判 |
+|---|---|---|
+| depth | 2 | 卷尺 vs 深度法；拟合地平线行和等效摄像头高 |
+| capture | 2 | 装膜原地转 4 个朝向，72 张素材 |
+| motion | 1 | 转动曲线（转速、死区）、前进画面变化、链路延迟 |
+| brake ×3 | 1 | 冲向纸箱、固件 15 cm 急停，量停在哪 → 多走多少、总延迟上限；散布 < 5 cm 算可重复 |
+| straight ×3 | 1 | 6 个 1 s 脉冲直走，量前进距离和横偏 → 实际速度、偏航 °/m；散布 < 5° 算可重复 |
+| walk ×3 | 3 | `Mission.walk`：深度感知避障朝前走 2 m（看到目标也不理）；0 碰撞、走出 1.5 m 才通过 |
+| cruise | 4 | 3×3 m 站点巡航 3 min 不找目标；0 碰撞、不原地打转 |
+| mission ×5 | 5 | 3×3 m 找藏起来的人偶；真到达 ≥ 70%、0 碰撞 |
+| patrol | 对照 | 旧巡检（空地）找人偶 |
+
+导航步骤每一帧画面 + 深度法结果都存下来（`frames/`、`perceive.jsonl`），之后能离线回放调参（第 4 节做法 2）。
+演练中发现并修掉：真车适配器单个前进脉冲会超过控制台的 1000 ms 上限被截短（车少走、推算以为走够），现在拆成几段。
+
 ## 参考
 - Ulrich, Nourbakhsh. Appearance-Based Obstacle Detection with Monocular Color Vision. AAAI 2000. https://www.cs.cmu.edu/~illah/PAPERS/abod.pdf
 - Borenstein, Koren. The Vector Field Histogram – Fast Obstacle Avoidance for Mobile Robots. IEEE T-RA 1991. https://websites.umich.edu/~ykoren/uploads/The_Vector_Field_HistogramuFast_Obstacle_Avoidance.pdf
