@@ -205,3 +205,26 @@ def test_floor_model_measures_distance_to_an_obstacle_base():
     near = [(b, d) for b, d in fs.items() if d < 1.9]
     assert near and all(abs(d - expect) < 0.05 for _, d in near)
     assert all(-14 < b < -3 for b, _ in near)  # 柜子在第 100~140 列：方位约 −12° ~ −4°
+
+
+def test_depth_rule_finds_the_base_of_an_upright_obstacle():
+    """深度法的判断规则（不跑模型）：地面近度随行数线性增大，竖着的柜子面近度不变 → 柜子底边。"""
+    import pytest
+
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from search_car.nav.depth import DepthModel
+
+    hh, ww = 240, 320
+    v = np.arange(hh, dtype=np.float32)[:, None]
+    near = np.repeat(np.maximum(v - 120, 0) * 0.05, ww, axis=1)  # 平地：越往下越近
+    base = 180  # 柜子底边在第 180 行，第 100~140 列；柜子面上近度都等于底边那一行
+    near[130:base, 100:140] = (base - 120) * 0.05
+    dm = DepthModel()
+    dm.nearness = lambda frame: near
+    fs = dm.estimate(np.zeros((hh, ww, 3), np.uint8))
+    f = 160 / math.tan(math.radians(61.3 / 2))
+    expect = 0.1 * f / (base - 1 - 120)
+    hits = [(b, d) for b, d in fs.items() if d < fs.max_range - 0.01]
+    assert hits and all(abs(d - expect) < 0.06 for _, d in hits), (expect, hits)
+    assert all(-14 < b < -3 for b, _ in hits)

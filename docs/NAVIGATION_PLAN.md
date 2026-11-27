@@ -190,6 +190,16 @@
 没找到的那 1 个：目标就在起点后方 1.8 m，车在窄缝和边界附近反复卡住到时间用完（待查）。
 评测：`../.venv/bin/python tools/nav_eval.py --area circle:3`（或 `square:3`、`none`）。
 
+## 10. 可走区域感知：颜色分割不行，改用单目深度（2026-11-27）
+
+- 颜色分割（`nav/floor.py`）在办公室真车素材上不可靠：灰桌腿、灰插座盒、白柜子常被当成地面（D-030）。
+- 深度法（`nav/depth.py`）：Depth-Anything-V2-Small 相对深度（Apache-2.0，首次运行下载约 99 MB 到本机缓存，
+  需要 `pip install transformers`）。**看竖直方向的变化率而不是绝对值**：地面往上走近度一直变小，竖着的东西几乎不变；
+  每一行只和这一行的地面比（模型把远处压扁）；只看 1.2 m 以内。
+- 在 72 张办公室真车素材上：障碍物底边（柜子底、椅子脚轮、桌腿脚、插座盒、人偶底座）基本都落在实物上；
+  CPU 约 200 ms/帧（252 px 输入）。**距离准不准还没在真车上量过**。
+- 下一步（真车，车不动）：在已知距离摆障碍物，用卷尺量，对比深度法给出的距离。
+
 ## 参考
 - Ulrich, Nourbakhsh. Appearance-Based Obstacle Detection with Monocular Color Vision. AAAI 2000. https://www.cs.cmu.edu/~illah/PAPERS/abod.pdf
 - Borenstein, Koren. The Vector Field Histogram – Fast Obstacle Avoidance for Mobile Robots. IEEE T-RA 1991. https://websites.umich.edu/~ykoren/uploads/The_Vector_Field_HistogramuFast_Obstacle_Avoidance.pdf
