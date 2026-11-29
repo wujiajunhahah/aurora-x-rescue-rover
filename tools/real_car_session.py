@@ -16,56 +16,30 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
-import signal
-import socket
 import subprocess
 import sys
 import time
 import urllib.error
-import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from search_car.console_client import (  # noqa: E402
+    ROOT,
+    api,
+    preflight,
+    start_console,
+    stop_console,
+    wait_for_detector,
+    wait_for_stream,
+    wait_until,
+)
+
 PY = sys.executable
-CAMERA = "192.168.4.1"
 
 
 def say(msg: str) -> None:
     print(f"\n=== {msg}", flush=True)
-
-
-def api(base: str, path: str, body: dict | None = None, timeout: float = 5):
-    req = urllib.request.Request(base + path, method="POST" if body is not None else "GET")
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        req.add_header("Content-Type", "application/json")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(req, data=data, timeout=timeout) as r:
-        return json.loads(r.read())
-
-
-def free_port(start: int = 8090) -> int:
-    for port in range(start, start + 20):
-        with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", port)) != 0:
-                return port
-    raise SystemExit("no free port for the console")
-
-
-def wait_until(fn, timeout: float, every: float = 0.5):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        try:
-            v = fn()
-            if v:
-                return v
-        except OSError:
-            pass
-        time.sleep(every)
-    return None
 
 
 ASK = True
@@ -82,50 +56,6 @@ def confirm(msg: str) -> None:
         print(f"\n>>> {msg}")
         return
     input(f"\n>>> {msg}\n    准备好了按回车（Ctrl+C 取消）")
-
-
-def preflight() -> list[str]:
-    notes = []
-    route = subprocess.run(["route", "-n", "get", CAMERA], capture_output=True, text=True).stdout
-    iface = next(
-        (ln.split(":", 1)[1].strip() for ln in route.splitlines() if "interface:" in ln), "?"
-    )
-    if iface.startswith("utun"):
-        raise SystemExit(f"发往小车的流量走 {iface}（代理 TUN）：先退出 FlClash 再运行")
-    notes.append(f"route to car: {iface}")
-    with socket.socket() as s:
-        s.settimeout(3)
-        if s.connect_ex((CAMERA, 81)) != 0:
-            raise SystemExit(
-                "连不上摄像头 192.168.4.1：电脑要连 Yahboom_ESP32_WIFI，摄像头串口线插好、电池打开"
-            )
-    notes.append("camera reachable")
-    return notes
-
-
-def start_console(port: int, out: Path, mock: bool, target: str) -> subprocess.Popen:
-    log = open(out / "console_stdout.txt", "w")  # noqa: SIM115
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
-    cmd = [
-        PY,
-        "-m",
-        "search_car.server",
-        "--target",
-        target,
-        "--port",
-        str(port),
-        "--host",
-        "127.0.0.1",
-    ]
-    if mock:
-        cmd += ["--mock", "--log"]  # 演练：模拟器，也写运行记录
-    return subprocess.Popen(
-        cmd,
-        cwd=ROOT,
-        env=env,
-        stdout=log,
-        stderr=subprocess.STDOUT,
-    )
 
 
 def run_patrol(base: str, seconds: float, until_done: bool) -> dict:
@@ -177,19 +107,15 @@ def main() -> None:
     try:
         say("0. 检查网络、启动控制台")
         summary["preflight"] = ["mock"] if args.mock else preflight()
-        port = free_port()
-        base = f"http://127.0.0.1:{port}"
-        proc = start_console(port, out, args.mock, args.target)
-        st = wait_until(
-            lambda: (s := api(base, "/api/status")) and s["stream"]["connected"] and s, 30
+        extra = ["--log"] if args.mock else []  # 演练：模拟器也写运行记录
+        proc, base = start_console(
+            out / "console_stdout.txt", "--target", args.target, *extra, mock=args.mock
         )
-        if not st:
+        port = int(base.rsplit(":", 1)[1])
+        if not wait_for_stream(base):
             raise SystemExit("控制台起来了但没有画面：看 console_stdout.txt")
         print("  等检测模型加载（第一次可能要一分钟）…", flush=True)
-        wait_until(
-            lambda: api(base, "/api/status")["detector"]["state"] in ("ready", "failed"), 120
-        )
-        if api(base, "/api/status")["detector"]["state"] != "ready":
+        if wait_for_detector(base) != "ready":
             raise SystemExit("检测模型没加载好：看 console_stdout.txt")
         st = api(base, "/api/status")
         summary["console"] = {
@@ -258,11 +184,7 @@ def main() -> None:
                     summary.setdefault("console", {})["run_dir"] = run_dir
                 except OSError:
                     pass
-            proc.send_signal(signal.SIGINT)  # 等同 Ctrl+C：控制台正常收尾，先发停车再退出
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            stop_console(proc)  # 等同 Ctrl+C：控制台正常收尾，先发停车再退出
         bundle(out, summary)
 
 

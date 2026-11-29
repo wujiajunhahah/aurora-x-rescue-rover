@@ -16,28 +16,16 @@ import json
 import statistics
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from search_car.console_client import api  # noqa: E402
 from search_car.egomotion import focus_of_expansion, image_change, image_shift  # noqa: E402
 
 ROTATE_MS = (60, 80, 100, 130, 160, 200, 250)
 FORWARD_MS = (100, 150, 200, 300)
-
-
-def api(base: str, path: str, body: dict | None = None):
-    req = urllib.request.Request(base + path, method="POST" if body is not None else "GET")
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        req.add_header("Content-Type", "application/json")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 不走代理
-    with opener.open(req, data=data, timeout=5) as r:
-        raw = r.read()
-    return raw if path.endswith(".jpg") else json.loads(raw)
 
 
 def fresh_gray(base: str, settle: float):

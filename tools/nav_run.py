@@ -14,17 +14,20 @@
 from __future__ import annotations
 
 import argparse
-import os
-import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from real_car_session import PY, ROOT, api, free_port, preflight, wait_until  # noqa: E402
 
+from search_car.console_client import (  # noqa: E402
+    ROOT,
+    preflight,
+    start_console,
+    stop_console,
+    wait_for_detector,
+    wait_for_stream,
+)
 from search_car.nav.area import Area  # noqa: E402
 from search_car.nav.console_robot import ConsoleRobot, ConsoleRobotConfig  # noqa: E402
 from search_car.nav.mission import Mission, MissionConfig  # noqa: E402
@@ -66,33 +69,16 @@ def main() -> None:
             != "yes"
         ):
             raise SystemExit("没有开始")
-    port = free_port()
-    base = f"http://127.0.0.1:{port}"
-    cmd = [
-        PY,
-        "-m",
-        "search_car.server",
-        "--target",
-        a.target,
-        "--port",
-        str(port),
-        "--host",
-        "127.0.0.1",
-    ]
-    cmd += [] if a.real else ["--mock", "--log"]
-    log = open(out / "console_stdout.txt", "w")  # noqa: SIM115
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
-    proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    extra = [] if a.real else ["--log"]
+    proc, base = start_console(
+        out / "console_stdout.txt", "--target", a.target, *extra, mock=not a.real
+    )
     robot = None
     try:
-        st = wait_until(
-            lambda: (s := api(base, "/api/status")) and s["stream"]["connected"] and s, 30
-        )
+        st = wait_for_stream(base)
         if not st:
             raise SystemExit("控制台起来了但没有画面：看 console_stdout.txt")
-        wait_until(
-            lambda: api(base, "/api/status")["detector"]["state"] in ("ready", "failed"), 120
-        )
+        wait_for_detector(base)
         hfov = st["patrol_config"]["hfov_deg"]
         robot = ConsoleRobot(base, make_perceive(a.perceive, hfov), ConsoleRobotConfig())
         cfg = MissionConfig(budget_s=a.budget_min * 60, area=Area.parse(a.area))
@@ -111,11 +97,7 @@ def main() -> None:
             robot.stop()
         raise
     finally:
-        proc.send_signal(signal.SIGINT)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        stop_console(proc)
         print(f"记录在 {out.relative_to(ROOT)}/")
 
 

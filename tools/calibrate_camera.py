@@ -17,23 +17,14 @@ import argparse
 import json
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from search_car.console_client import api  # noqa: E402
+
 CONFIG = ROOT / "config" / "patrol.json"
-
-
-def api(base: str, path: str, body: dict | None = None):
-    req = urllib.request.Request(base + path, method="POST" if body is not None else "GET")
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        req.add_header("Content-Type", "application/json")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 不走代理
-    with opener.open(req, data=data, timeout=5) as r:
-        raw = r.read()
-    return raw if path.endswith(".jpg") else json.loads(raw)
 
 
 def calib_auto(base: str) -> dict:

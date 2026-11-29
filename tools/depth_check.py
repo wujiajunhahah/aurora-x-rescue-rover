@@ -17,31 +17,23 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
-import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from real_car_session import PY, ROOT, api, free_port, preflight, wait_until  # noqa: E402
-
+from search_car.console_client import (  # noqa: E402
+    ROOT,
+    api,
+    frame_bgr,
+    preflight,
+    start_console,
+    stop_console,
+    wait_for_stream,
+)
 from search_car.nav.depth import DepthConfig, DepthModel  # noqa: E402
 
 CENTER_DEG = 8.0  # 只看正前方 ±8°
-
-
-def fetch_frame(base: str):
-    import urllib.request
-
-    import cv2
-    import numpy as np
-
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(base + "/api/frame.jpg", timeout=5) as r:
-        return cv2.imdecode(np.frombuffer(r.read(), np.uint8), cv2.IMREAD_COLOR)
 
 
 def measure(base: str, model: DepthModel, n: int = 3) -> tuple[float, object]:
@@ -49,7 +41,7 @@ def measure(base: str, model: DepthModel, n: int = 3) -> tuple[float, object]:
     ds, frame = [], None
     for _ in range(n):
         time.sleep(0.4)
-        frame = fetch_frame(base)
+        frame = frame_bgr(base)
         fs = model.estimate(frame)
         ds.append(min(d for b, d in fs.items() if abs(b) <= CENTER_DEG))
     return sorted(ds)[len(ds) // 2], frame
@@ -82,18 +74,12 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     if not a.mock:
         print("\n".join(preflight()))
-    port = free_port()
-    base = f"http://127.0.0.1:{port}"
-    cmd = [PY, "-m", "search_car.server", "--no-drive", "--detector", "none", "--port", str(port)]
-    cmd += ["--host", "127.0.0.1"] + (["--mock"] if a.mock else [])
-    log = open(out / "console_stdout.txt", "w")  # noqa: SIM115
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
-    proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    proc, base = start_console(
+        out / "console_stdout.txt", "--no-drive", "--detector", "none", mock=a.mock
+    )
     rows: list[dict] = []
     try:
-        st = wait_until(
-            lambda: (s := api(base, "/api/status")) and s["stream"]["connected"] and s, 30
-        )
+        st = wait_for_stream(base)
         if not st:
             raise SystemExit("控制台起来了但没有画面：看 console_stdout.txt")
         cfg = st["patrol_config"]
@@ -104,7 +90,7 @@ def main() -> None:
             f"控制台 {base}（车轮已禁用）· 舵机回正 {cfg['servo_center']}° · 加载深度模型…",
             flush=True,
         )
-        model.estimate(fetch_frame(base))  # 预热
+        model.estimate(frame_bgr(base))  # 预热
         queue = [float(x) for x in a.dists.split(",") if x.strip()]  # 演练：不提问
         k = 0
         while True:
@@ -140,11 +126,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\n  Ctrl+C：结束")
     finally:
-        proc.send_signal(signal.SIGINT)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        stop_console(proc)
     if rows:
         print("\n卷尺 cm | 深度法 cm | 误差 cm")
         for r in rows:
@@ -156,7 +138,7 @@ def main() -> None:
             print(f"\n拟合地面几何：地平线行 v₀ = {v0:.1f}，等效摄像头高 h = {h * 100:.1f} cm")
             print("（和默认 v₀ = 120、h = 10 cm 差得多，就写进 DepthConfig）")
         (out / "results.json").write_text(json.dumps({"rows": rows, "fit": fit}, indent=2))
-    print(f"结果在 {out.relative_to(ROOT)}/")
+    print(f"结果在 {(out.relative_to(ROOT) if out.is_relative_to(ROOT) else out)}/")
 
 
 if __name__ == "__main__":

@@ -15,15 +15,19 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from real_car_session import PY, ROOT, api, free_port, preflight, wait_until  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from search_car.console_client import (  # noqa: E402
+    ROOT,
+    api,
+    preflight,
+    start_console,
+    stop_console,
+    wait_for_stream,
+)
 
 SWEEP = range(-90, 91, 15)  # 相对舵机中心的角度；超出舵机 35°~145° 的去掉（不重复拍限位）
 HINT = "例：桌腿 / 椅子 / 柜子 / 电线 / 空地"
@@ -115,19 +119,13 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     if not a.mock:
         print("\n".join(preflight()))
-    port = free_port()
-    base = f"http://127.0.0.1:{port}"
     drive = [] if a.turns > 1 else ["--no-drive"]  # 要原地转才允许车轮动
-    cmd = [PY, "-m", "search_car.server", *drive, "--detector", "none", "--port", str(port)]
-    cmd += ["--host", "127.0.0.1"] + (["--mock"] if a.mock else [])
-    log = open(out / "console_stdout.txt", "w")  # noqa: SIM115
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
-    proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    proc, base = start_console(
+        out / "console_stdout.txt", *drive, "--detector", "none", mock=a.mock
+    )
     meta: dict = {"started": time.strftime("%Y-%m-%d %H:%M:%S"), "turns": a.turns, "shots": []}
     try:
-        st = wait_until(
-            lambda: (s := api(base, "/api/status")) and s["stream"]["connected"] and s, 30
-        )
+        st = wait_for_stream(base)
         if not st:
             raise SystemExit("控制台起来了但没有画面：看 console_stdout.txt")
         cfg = st["patrol_config"]
@@ -161,12 +159,9 @@ def main() -> None:
             pass
     finally:
         (out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
-        proc.send_signal(signal.SIGINT)  # 控制台收尾时会先发停车
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        print(f"\n素材在 {out.relative_to(ROOT)}/（{len(meta['shots'])} 张）")
+        stop_console(proc)  # 控制台收尾时会先发停车
+        where = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+        print(f"\n素材在 {where}/（{len(meta['shots'])} 张）")
 
 
 if __name__ == "__main__":

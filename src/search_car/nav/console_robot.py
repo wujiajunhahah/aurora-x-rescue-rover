@@ -12,12 +12,11 @@
 
 from __future__ import annotations
 
-import json
 import time
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..console_client import api, frame_bgr
 from .mission import Seen
 from .speed import SpeedConfig, Step
 from .types import FreeSpace, wrap
@@ -52,7 +51,6 @@ class ConsoleRobot:
             speed,
             sleep,
         )
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 不走代理
         st = self._get("/api/status")
         pc = st["patrol_config"]
         self.hfov, self.center = pc["hfov_deg"], pc["servo_center"]
@@ -62,27 +60,15 @@ class ConsoleRobot:
         self.servo = None
         self.log: list[str] = []
 
-    # ---------------- HTTP ----------------
+    # ---------------- HTTP（全部经 console_client） ----------------
     def _get(self, path: str):
-        with self._opener.open(self.base + path, timeout=5) as r:
-            raw = r.read()
-        return raw if path.endswith(".jpg") else json.loads(raw)
+        return api(self.base, path)
 
     def _post(self, path: str, body: dict) -> dict:
-        req = urllib.request.Request(
-            self.base + path, data=json.dumps(body).encode(), method="POST"
-        )
-        req.add_header("Content-Type", "application/json")
-        with self._opener.open(req, timeout=5) as r:
-            return json.loads(r.read())
+        return api(self.base, path, body)
 
-    # ---------------- 画面 ----------------
     def _frame(self):
-        import cv2
-        import numpy as np
-
-        jpeg = self._get("/api/frame.jpg")
-        return cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        return frame_bgr(self.base)
 
     @staticmethod
     def _small(frame):
