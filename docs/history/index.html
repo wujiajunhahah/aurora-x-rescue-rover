@@ -271,8 +271,8 @@ iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radiu
   <div class="gallery" id="gallery"></div>
 
   <h3 style="margin-top:18px">最终演示的模拟动画（3D，示意，不是真实检测输出）</h3>
-  <iframe src="https://search-car-demo.vercel.app/demo.html" loading="lazy" title="最终演示模拟动画"></iframe>
-  <p class="muted">打不开时：<a href="https://search-car-demo.vercel.app/demo.html">search-car-demo.vercel.app/demo.html</a>，本地 <code>./tools/serve_viewer.sh</code>。</p>
+  <iframe src="../viewer/demo.html" loading="lazy" title="最终演示模拟动画"></iframe>
+  <p class="muted">打不开时：<a href="https://search-car-demo.vercel.app/demo.html">search-car-demo.vercel.app/demo.html</a>，本地（不用网）：仓库根目录 <code>python3 -m http.server 8001</code>，开 <code>http://localhost:8001/docs/history/</code>。</p>
 
   <!-- ⑧ -->
   <h2 id="next">⑧ 下一步</h2>
@@ -544,6 +544,13 @@ const EVENTS = [
              "方法体用脚本按行号原样搬过去，不手抄；旧的导入写法照样能用",
              "验证：240 个仿真场景（锁定、靠近、无目标、接反、只转舵机、人偶）的完整事件日志拆前拆后逐字节一致"],
     refs: "src/search_car/patrol/ · D-033" },
+  { date: "2026-11-29", kind: "fix", title: "出发前离线就绪：断网沙盒里把全套跑一遍",
+    points: ["用户明天带车出发、现场没网：要求「不要我额外准备任何东西」",
+             "新增 tools/ready_check.py：在 macOS 沙盒里断网（除本机外不能外连、代理变量清空）检查依赖、4 个目标的检测模型、控制台 + 真检测器 + 网页、方案 D 全流程演练、固件 v3 编译、磁盘",
+             "实测全绿：模型离线加载、推理约 18 ms/帧，演练 7 步全过，固件 68% Flash；没有任何需要下载的东西",
+             "现场模式 --car：真拉一段视频、做一次控制通道握手（不发指令）。原来只测端口通不通，代理 TUN 开着时会误报「通」，已改",
+             "本页嵌的演示动画改成本地路径，断网也能放；写了一页现场清单 docs/FIELD_CHECKLIST.md（带什么、跑哪几条命令）"],
+    refs: "tools/ready_check.py · docs/FIELD_CHECKLIST.md · captures/ready/" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
@@ -586,7 +593,7 @@ const GALLERY = [
   { img: "media/rec_20261127_162843.jpg", video: "rec_20261127_162843.mp4", cap: "11-27 装膜：两个人偶（14.5 s）" },
 ];
 const NEXT = [
-  "上车跑 tools/offline_session.py（方案 D）：先烧固件 v3、测胶带红外对比度，再架空 → 避障 → 虚拟墙 → 找人偶",
+  "上车（docs/FIELD_CHECKLIST.md）：退出 FlClash → tools/ready_check.py --car → tools/offline_session.py（方案 D）：先烧固件 v3、测胶带红外对比度，再架空 → 避障 → 虚拟墙 → 找人偶",
   "人偶视觉到达（D-025）上真车验证：停车距离、会不会撞上",
   "电量：对准时学到的转速只有标定的 0.5~0.85 倍，测之前充满电，或 --calibrate 重新标定",
   "真车验证侧面 70°~90° 的目标（上次失败的场景），每个角度至少 3 次",

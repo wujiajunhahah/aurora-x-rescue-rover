@@ -1,0 +1,51 @@
+# 现场清单：出发前 / 到现场 / 回来（一页）
+
+细节和排错见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)；这一页只管「别漏东西」。
+所有命令都在仓库目录里跑：`cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"`。
+
+## 1. 出发前（有网时，约 5 分钟）
+```bash
+../.venv/bin/python tools/ready_check.py
+```
+它在 macOS 断网沙盒里（除本机外不能外连、代理变量清空）检查：Python 依赖、4 个目标的检测模型离线加载和推理、
+控制台 + 真检测器 + 网页、方案 D 全流程模拟演练、固件 v3 离线编译、磁盘空间。**全绿 = 现场不需要任何下载。**
+2026-11-29 实测全绿（记录 `captures/ready/`）。
+
+**要带的东西**（软件之外，脚本查不了）：
+- [ ] 小车（电池充满）、木质人偶、模糊膜
+- [ ] USB 线（Uno ↔ 电脑；烧录固件 v3 要用）
+- [ ] 胶带：**白色和黑色各一卷**（虚拟墙要和地面反差大，到现场按地面颜色选；脚本会测对比度）
+- [ ] 卷尺（贴 3×3 m 框、量距离）、剪刀、一个纸箱（避障测试当障碍物）
+- [ ] 电脑充电器
+
+## 2. 到现场
+1. **彻底退出 FlClash**（菜单栏图标 → 退出；只关系统代理不够）。
+2. 小车摄像头串口线插好、电池打开（RGB 灯白色），电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
+3. 自检（车不会动；只做一次 WebSocket 握手，不发指令）：
+   ```bash
+   ../.venv/bin/python tools/ready_check.py --car
+   ```
+   查：发往小车的流量不走代理 TUN、视频流真有画面、控制通道能握手、USB 串口。
+4. 一键测试（每步开始前会说明怎么摆、要你确认安全；回车开始 / s 跳过 / q 结束；**Ctrl+C = 急停**）：
+   ```bash
+   ../.venv/bin/python tools/offline_session.py
+   ```
+   顺序：环境 → **烧录固件 v3**（会提示拔摄像头串口线、车轮架空；上传由你在终端输入 yes 确认）+ USB 测胶带对比度
+   → 架空试巡航 → 超声波避障 ×3 → 虚拟墙 ×3 → 3×3 m 找人偶 ×5 → 旧巡检基线 ×1。
+   时间不够就只跑一部分：`--steps firmware,lifted,avoid`。
+
+随时停车：终端 Ctrl+C / 控制台 E-STOP / 最后手段关电池开关。
+
+## 3. 演示（都不需要网）
+| 内容 | 怎么打开 |
+|---|---|
+| 网页控制台（实时画面 + 识别框 + 巡检） | `./scripts/run_console.sh --target mannequin-cv`，浏览器开终端里打印的地址；不连车演示加 `--mock` |
+| 项目全过程页（含演示动画） | 仓库根目录 `python3 -m http.server 8001`，开 `http://localhost:8001/docs/history/` |
+| 3D 回放平台（方案 D 模拟） | 同一个服务，开 `http://localhost:8001/tools/viz3d/` |
+| 演示动画 / 3D 零件 | 同一个服务，开 `http://localhost:8001/docs/viewer/demo.html`、`/docs/viewer/` |
+
+线上版 https://search-car-demo.vercel.app/history/ 要网；本地版内容一样（视频从 `captures/recordings/mp4/` 读）。
+
+## 4. 回来（有网时）
+记录都在 `captures/sessions/offline_<时间>/`（`report.md` 带验收判定）。告诉 Claude「测完了」，它会读这个文件夹、
+更新历史页和项目状态。录像不入库。

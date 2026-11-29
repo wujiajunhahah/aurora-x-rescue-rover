@@ -34,6 +34,9 @@ done < <(grep -o 'video: "[^"]*"' "$ROOT/docs/history/index.html" | sed 's/^vide
 PAGE="$OUT/history/index.html"
 grep -q 'const VIDEO = "../../captures/recordings/mp4/";' "$PAGE" || { echo "页面里找不到 VIDEO 路径常量" >&2; exit 1; }
 sed -i '' 's#const VIDEO = "../../captures/recordings/mp4/";#const VIDEO = "videos/";#' "$PAGE"
+# 演示动画：本地是 docs/viewer/demo.html，线上发布在站点根目录
+grep -q 'src="../viewer/demo.html"' "$PAGE" || { echo "页面里找不到演示动画的本地路径" >&2; exit 1; }
+sed -i '' 's#src="../viewer/demo.html"#src="../demo.html"#' "$PAGE"
 
 echo "站点内容：$OUT（$(du -sh "$OUT" | cut -f1)）"
 cd "$OUT"
