@@ -184,29 +184,6 @@ def test_area_shapes():
     assert abs(q.area_m2 - 9.0) < 1e-9
 
 
-def test_floor_model_measures_distance_to_an_obstacle_base():
-    """合成画面：灰地毯 + 白柜子（底边第 199 行）。
-
-    地面几何：d = 摄像头高 × 焦距 / (行 − 地平线)。
-    """
-    import pytest
-
-    np = pytest.importorskip("numpy")
-    pytest.importorskip("cv2")
-    from search_car.nav.floor import FloorModel
-
-    rng = np.random.default_rng(0)
-    img = np.clip(rng.normal(110, 8, (240, 320, 3)), 0, 255).astype("uint8")
-    img[:120] = 200
-    img[150:200, 100:140] = (240, 240, 240)
-    fs = FloorModel().estimate(img)
-    f = 160 / math.tan(math.radians(61.3 / 2))
-    expect = 0.1 * f / (199 - 120)
-    near = [(b, d) for b, d in fs.items() if d < 1.9]
-    assert near and all(abs(d - expect) < 0.05 for _, d in near)
-    assert all(-14 < b < -3 for b, _ in near)  # 柜子在第 100~140 列：方位约 −12° ~ −4°
-
-
 def test_depth_rule_finds_the_base_of_an_upright_obstacle():
     """深度法的判断规则（不跑模型）：地面近度随行数线性增大，竖着的柜子面近度不变 → 柜子底边。"""
     import pytest

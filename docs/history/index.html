@@ -530,6 +530,13 @@ const EVENTS = [
              "离线脚本默认步骤改成方案 D：烧录 + USB 测胶带对比度 → 架空 → 避障 → 虚拟墙 → 找人偶；模拟器演练 26 s 看到人偶、68 s 到达",
              "另起会话用 three.js 搭了 3D 回放平台（tools/viz3d/），可切布局、方案、俯视/跟车/车载视角"],
     refs: "firmware/car_wifi_control · src/search_car/nav/cruise.py · tools/viz3d/ · docs/NAVIGATION_PLAN.md §12 · D-032" },
+  { date: "2026-11-29", kind: "fix", title: "解耦、删死代码：尽可能简单，不要屎山（D-033）",
+    points: ["用户定下项目目标：尽量简单、解耦，慢慢优化；规则：行为不变才算重构，每步全测 + 模拟器演练再提交",
+             "抽出控制台客户端 console_client：同一套 HTTP / 起停控制台代码原来复制了 7 份",
+             "离线脚本 1152 行拆成 173 行主程序 + 6 个按职责分开的模块",
+             "删巡检里真车从没开过的视觉罗盘分支（patrol.py 1102 → 940 行）、删已被深度法取代的颜色分割",
+             "导航依赖只指向 types：方案 D 的模拟和真车适配器不再牵连搁置的站点式导航"],
+    refs: "src/search_car/console_client.py · tools/offline/ · src/search_car/nav/__init__.py · D-033" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],

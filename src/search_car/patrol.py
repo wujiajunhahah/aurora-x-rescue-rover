@@ -2,9 +2,8 @@
 
 设计要点（来源见 docs/PATROL.md）：
 - 小车没有编码器和 IMU，车身转角按「转速 × 时长」推算（turnmodel.py），不准；舵机角度是准的。
-  所以「看哪里」主要靠舵机扫视，车身只做大步旋转。一个朝向扫完，把这个扇区看到的拼成全景，
-  与世界全景整体比对（视觉罗盘，compass.py），测出实际转角，校正车头朝向、覆盖图（coverage.py）
-  和转动模型（turnmodel.py）。
+  所以「看哪里」主要靠舵机扫视，车身只做大步旋转；覆盖图（coverage.py）按推算朝向记。
+  转速在自检和对准时按画面实测修正（视觉罗盘在真车上对不上，2026-11-29 删除，见 D-033）。
 - 只用动作结束、画面稳定之后才到达的帧做判断（运动中的帧只当线索，不用来排除方向）。
 - 单帧命中不算数：同一位置连续若干帧都看到才确认，防止误检把车引走。
 - 对准时故意欠补偿（增益 < 1），转完再看、再小步修正，转角误差被视觉反馈消掉。
@@ -14,7 +13,7 @@
 坐标约定：角度单位为度，向右为正。
 - 视线相对车头：pan = pan_sign * (舵机角度 - 90)
 - 目标相对视线：(cx - 0.5) * hfov，cx 为检测框中心的归一化横坐标（0 左，1 右）
-- heading：车身朝向估计（按转动模型累加，转身后由视觉罗盘校正），用于覆盖统计和转身刹车
+- heading：车身朝向估计（按转动模型累加），用于覆盖统计和转身刹车
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from .compass import Panorama, Strip, profile_of, small_of
+from .compass import profile_of, small_of
 from .coverage import CoverageMap, wrap  # noqa: F401  wrap 供外部沿用 patrol.wrap
 from .detection import Detection  # noqa: F401  兼容旧的 patrol.Detection
 from .turnmodel import TurnModel
@@ -74,12 +73,6 @@ class PatrolConfig:
         0.3  # 只有落在「还没看过」的方向（覆盖图概率高于它）才刹车，避免被同一处误检反复叫停
     )
     stop_latency_s: float = 0.15  # 停车指令从电脑到车的延迟（预测刹停后目标方位用）
-    # ---- 转身验证：同一舵机角度下，转身前后画面几乎一样 = 车没转 ----
-    turn_fail_limit: int = 2  # 罗盘连续几次测出「转身后实际没转」就停止巡检
-    compass: bool = False  # 视觉罗盘纠正朝向。真车上视差/畸变让它对不上，默认关，只用转动模型推算
-    compass_usual_deg: float = (
-        40.0  # 罗盘先在「转角推算误差」常识范围内找（至少 ±40°、或计划转角的一半）
-    )
     # ---- 确认 ----
     min_conf: float = 0.45  # 扫描时：置信度至少这么高才算候选
     track_conf: float = 0.25  # 确认/对准/靠近时：已经锁定目标，门槛放低，避免时有时无就跟丢
@@ -200,7 +193,6 @@ class _Rotation:
     ms: int = 0  # 计划总时长
     pieces: int = 1  # 分几段发（每段都有一次起转/滑行）
     ref: object = None  # 开始转之前最后一帧的签名
-    motion: float | None = None  # 转动途中画面相对 ref 的最大变化（没收到画面就是 None）
 
 
 @dataclass
@@ -242,8 +234,6 @@ class Patrol:
         self.s = _State()
         self.heading = 0.0
         self.coverage = CoverageMap(self.cfg.bins)
-        self.pano = Panorama()
-        self._strip = Strip(self.cfg.hfov_deg)
         self._reset_selfcal()
         self._rot: _Rotation | None = None
         self.started_at: float | None = None
@@ -266,8 +256,6 @@ class Patrol:
             self.s = _State()
             self.heading, self._rot = 0.0, None
             self.coverage.reset()
-            self.pano = Panorama()
-            self._strip = Strip(self.cfg.hfov_deg)  # 视场角可能刚被标定改过
             self.started_at, self.now, self.target_rel, self.last_det = now, now, None, None
             self.finished_at = None
             self._frames.clear()
@@ -309,7 +297,6 @@ class Patrol:
             if not self.active:
                 return
             if self._rot is not None:
-                self._track_motion()
                 if (
                     self.s.phase == "TURN"
                     and self.cfg.turn_interrupt
@@ -367,15 +354,7 @@ class Patrol:
         self._dir_known, self._align_turn = False, None
         self._gate = self.cfg.confirm_max_jump_deg  # 对准时只认预计方位附近的检测
         self._stale, self._fresh_at, self._recover = None, 0.0, False
-        self._turn_fail = 0
-        self._turn_acc, self._turns_acc = 0.0, 0  # 上次罗盘确认朝向以来：计划转了多少度、转了几次
-        self._float = (
-            None  # 最近一个没对上世界全景的扇区：(条带, 当时朝向, 当时累计转角, 当时累计次数)
-        )
-        self._last_turn: _Rotation | None = None
-        self._pending_marks: list[
-            tuple[float, int]
-        ] = []  # 等罗盘校正后再记进覆盖图：(视线方位, 帧数)
+        self._pending_marks: list[tuple[float, int]] = []  # 扇区扫完再记进覆盖图：(视线方位, 帧数)
 
     @property
     def rate_scale(self) -> float:
@@ -509,9 +488,6 @@ class Patrol:
         )
 
     def _on_scan_frame(self, now: float, det: Detection | None, sig) -> None:
-        profile = profile_of(sig)
-        if profile is not None and self.s.view_frames == 0:  # 每个视点取第一帧拼进扇区全景
-            self._strip.add_view(self._pan(self.s.servo), profile)
         if det is None:
             self.s.view_frames += 1
             if self.s.view_frames >= self.cfg.view_frames():
@@ -571,9 +547,7 @@ class Patrol:
         if not self.cfg.drive:  # 只扫不走：舵机能看到的约 150° 扫完就结束
             self._finish("NOT_FOUND", "Camera-only scan done, no target in front")
             return
-        # 这个朝向扫完了：先让罗盘确认朝向、把覆盖记上，再决定是否结束
-        if self._close_strip():
-            return
+        self._flush_marks()  # 这个朝向扫完了：把覆盖记上，再决定是否结束
         self.s.sector += 1
         per_rev = math.ceil(360.0 / self.cfg.body_step_deg)
         swept = self.s.sector >= per_rev and self.coverage.residual() < self.cfg.residual_done
@@ -611,8 +585,7 @@ class Patrol:
     # ---------------- 转动 ----------------
     def _start_rotation(self, now: float, deg: float) -> None:
         """把转角换算成脉冲，按 max_pulse_ms 切段；每段等执行器做完再发下一段。"""
-        if self._close_strip():  # 车头一动，之后看到的就不是同一个朝向了：当前扇区先收尾
-            return
+        self._flush_marks()  # 车头一动，之后看到的就不是同一个朝向了：当前扇区先收尾
         direction = 1 if deg > 0 else -1
         total = max(self.turn.ms(deg), self.cfg.min_pulse_ms)
         chunks = []
@@ -622,7 +595,6 @@ class Patrol:
             total -= c
         planned = direction * sum(self.turn.deg(c) for c in chunks)
         heading0, self.heading = self.heading, self.heading + planned
-        self._turn_acc, self._turns_acc = self._turn_acc + planned, self._turns_acc + 1
         if self.target_rel is not None:
             self.target_rel -= planned  # 车头转过去了，目标相对车头的方位跟着变
         self._win_sig = None
@@ -659,7 +631,6 @@ class Patrol:
 
     def _after_rotation(self, now: float, rot: _Rotation) -> None:
         self._frames.clear()
-        self._last_turn = rot
         if rot.kind == "rotate" and rot.ref is not None:
             self._stale = (rot.ref, now + self.cfg.body_settle_s + self.cfg.stale_max_s)
         if self.s.phase == "TURN":
@@ -667,136 +638,6 @@ class Patrol:
         elif self.s.phase in ("ALIGN", "PROBE"):
             self.s.align_ok = 0
         self._wait(now, self.cfg.body_settle_s)
-
-    def _track_motion(self) -> None:
-        """转动途中画面相对转前的最大变化：分辨「车没转」和「转了整整一圈」（罗盘看两者一样）。"""
-        rot = self._rot
-        for t, _dets, sig in self._frames:
-            if sig is not None and rot.ref is not None and t >= rot.t0:
-                change = sig_diff(sig, rot.ref)
-                rot.motion = change if rot.motion is None else max(rot.motion, change)
-
-    # ---------------- 视觉罗盘 ----------------
-    def _close_strip(self) -> bool:
-        """当前扇区收尾：与世界全景比对确认朝向，记覆盖，解读实际转角。返回是否已结束巡检。
-
-        对不上世界全景时（转了太多、重叠不够），就和上一个同样没对上的扇区（浮动参照）比：
-        测不出绝对朝向，但能测出这两次之间实际转了多少，转动模型照样能学，等转回重叠的方向再对齐。
-        """
-        strip, self._strip = self._strip, Strip(self.cfg.hfov_deg)
-        if not self.cfg.compass:  # 不用罗盘：覆盖图按推算朝向记
-            self._flush_marks()
-            self._turn_acc, self._turns_acc = 0.0, 0
-            return False
-        if len(strip) == 0:
-            self._flush_marks()
-            return False
-        if self.pano.empty:  # 第一个扇区就是基准
-            self.pano.add(strip, self.heading)
-            self._flush_marks()
-            self._turn_acc, self._turns_acc = 0.0, 0
-            return False
-        planned, turns, rot = self._turn_acc, self._turns_acc, self._last_turn
-        fix = self._match(self.pano, strip, planned)
-        if fix is not None:  # 对上世界全景：朝向校正到绝对值
-            self.heading += fix.correction
-            self._flush_marks()
-            self.pano.add(strip, self.heading)
-            self._turn_acc, self._turns_acc, self._float = 0.0, 0, None
-            return self._judge_turn(planned, planned + fix.correction, turns, rot, fix.score)
-        floating, self._float = self._float, (strip, self.heading, 0.0, 0)
-        if floating is not None:
-            ref, ref_heading, f_planned, f_turns = floating
-            tmp = Panorama()
-            tmp.add(ref, ref_heading)
-            planned_rel = self._turn_acc - f_planned  # 浮动参照之后计划转了多少
-            rel = self._match(tmp, strip, planned_rel)
-            if rel is not None:  # 只对上浮动参照：相对转角可信，绝对朝向仍是推算的
-                self.heading += rel.correction
-                self._turn_acc += rel.correction
-                self._float = (strip, self.heading, self._turn_acc, self._turns_acc)
-                self._flush_marks()
-                self._event("Compass: matched the previous sector only (heading not anchored yet)")
-                return self._judge_turn(
-                    planned_rel, planned_rel + rel.correction, turns - f_turns, rot, rel.score
-                )
-        self._float = (strip, self.heading, self._turn_acc, self._turns_acc)
-        self._event("Compass: could not match this sector (low texture?), using estimate")
-        self._flush_marks()  # 朝向只是推算的：不拼进世界全景，免得把偏差带进去
-        return False
-
-    def _match(self, pano: Panorama, strip: Strip, planned: float):
-        """先在常识范围里找；找不到再放开全圈（转反、没转、转了整圈），但要更多重叠、更高匹配度。"""
-        usual = max(self.cfg.compass_usual_deg, 0.5 * abs(planned))
-        fix = pano.register(strip, self.heading, usual)
-        if fix is None:
-            fix = pano.register(strip, self.heading, 180, min_overlap=45, min_score=0.95)
-        b = pano.last
-        if b is not None:  # 最佳候选的分数（不论是否采信），日后用真车数据调门槛
-            self._log(
-                f"patrol: compass best {b.correction:+.0f} deg score {b.score:.3f} z {b.z:.1f} "
-                f"margin {b.margin:.2f} overlap {b.overlap} {'accepted' if fix else 'rejected'}"
-            )
-        return fix
-
-    def _judge_turn(self, planned: float, measured: float, turns: int, rot, score: float) -> bool:
-        if turns <= 0:
-            return False
-        kind, actual = self._interpret_turn(planned, measured, rot)
-        return self._act_on_turn(kind, actual, planned, score, rot if turns == 1 else None)
-
-    def _act_on_turn(self, kind: str, actual: float, planned: float, score: float, rot) -> bool:
-        """按罗盘的结论处理：没转 → 计数、连续几次就停；转反 → 纠正方向；正常/整圈 → 喂转动模型。"""
-        if kind == "stuck":
-            self._turn_fail += 1
-            self._event(f"Car did not seem to turn (compass: {actual:+.0f} of {planned:+.0f} deg)")
-            if self._turn_fail >= self.cfg.turn_fail_limit:
-                self.act.stop()
-                self._finish(
-                    "ABORTED",
-                    "The car is not turning: wheels lifted, battery low, or commands not delivered",
-                )
-                return True
-            return False
-        self._turn_fail = 0
-        if kind == "reversed":
-            self.rot_sign = -self.rot_sign
-            self._dir_known = True
-            self._event(
-                f"Turn direction was reversed (compass: {actual:+.0f} of {planned:+.0f}), fixed"
-            )
-            return False
-        if kind in ("turned", "spun") and rot is not None and rot.ms:  # 只用单次、完整的转动来学
-            expect = self.turn.deg(rot.ms) + (rot.pieces - 1) * self.turn.coast
-            if 0.25 <= abs(actual) / max(expect, 1.0) <= 4.0:  # 只用合理的观测，宁缺毋滥
-                self.turn.observe(rot.ms, abs(actual) - (rot.pieces - 1) * self.turn.coast)
-        if kind != "short":
-            what = "spun a full circle" if kind == "spun" else "turned"
-            self._event(
-                f"Compass: {what} {actual:+.0f} deg (planned {planned:+.0f}, match {score:.2f}), "
-                f"turn rate now {self.turn.rate:.0f} deg/s"
-            )
-        return False
-
-    def _interpret_turn(self, planned: float, measured: float, rot) -> tuple[str, float]:
-        """罗盘测出的转角（-180~180）怎么理解。
-
-        short：刹车前只转了一点，不判断；stuck：车没转；spun：转了整圈（车比模型快得多，转完回到原样）；
-        reversed：往反方向转了；unknown：分不清；turned：正常转动。
-        """
-        if abs(planned) < 30:
-            return "short", measured
-        if abs(measured) < 0.25 * abs(planned):
-            if rot is None or rot.motion is None:
-                return "unknown", measured  # 转动途中没收到画面：不知道，不算失败
-            if rot.motion >= max(0.03, 3 * (self.noise or 0.0)):
-                return "spun", measured + math.copysign(
-                    360.0, planned
-                )  # 途中画面变化大，转完却回到原样
-            return "stuck", measured
-        if measured * planned < 0 and abs(measured) >= 20:
-            return "reversed", measured
-        return "turned", measured
 
     # ---------------- 转身途中刹车 ----------------
     def _turned_at(self, rot: _Rotation, t: float) -> float:
@@ -822,9 +663,6 @@ class Patrol:
             rel = bearing - self.heading  # 刹停后目标相对车头的方位（扣掉延迟期间多转的角度）
             self._event(f"Target spotted while turning, stopped (predicted {rel:+.0f} deg)")
             self.s.vp_order, self.s.vp_idx = self._snake_order(), 0  # 确认失败就从这里接着扫
-            # 只转了一部分：计划转角改按估计记；时长不完整，不用来学转速
-            self._turn_acc += (self.heading - rot.heading0) - rot.deg
-            self._last_turn = _Rotation(rot.direction, [], deg=self.heading - rot.heading0)
             self._confirm(now, rel, recenter=True)
             self.s.confirm_hits = 0  # 预测的方位可能有偏差：刹停后的第一帧不做跳变检查
             self._wait(now, self.cfg.body_settle_s)

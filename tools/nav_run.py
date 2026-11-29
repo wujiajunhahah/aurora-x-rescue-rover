@@ -7,7 +7,6 @@
 真车模式会先问一次「车周围安全吗」；任何时候 Ctrl+C / 出错都会急停。
 可走区域感知用 --perceive 选：
 - depth（默认）：单目深度 Depth-Anything-V2-Small + 地面平面（首次运行下载约 99 MB 到本机缓存）；
-- floor：地面颜色分割（办公室里不可靠，见 docs/history）；
 - open：假设前方全空，只用于架空车轮测试指令链路，**不能放在地上跑**。
 """
 
@@ -43,10 +42,7 @@ def make_perceive(kind: str, hfov: float):
         n = 31
         fs = FreeSpace(tuple(-hfov / 2 + hfov * k / (n - 1) for k in range(n)), (2.0,) * n, 2.0)
         return lambda frame: fs
-    from search_car.nav.floor import FloorConfig, FloorModel
-
-    model = FloorModel(FloorConfig(hfov_deg=hfov))
-    return model.estimate
+    raise ValueError(f"unknown perception {kind!r}")
 
 
 def main() -> None:
@@ -55,7 +51,7 @@ def main() -> None:
     ap.add_argument("--target", default="mannequin-cv")
     ap.add_argument("--budget-min", type=float, default=3.0)
     ap.add_argument("--area", default="square:3")
-    ap.add_argument("--perceive", choices=["depth", "floor", "open"], default="depth")
+    ap.add_argument("--perceive", choices=["depth", "open"], default="depth")
     a = ap.parse_args()
 
     out = ROOT / "captures" / "nav" / time.strftime("%Y%m%d_%H%M%S")

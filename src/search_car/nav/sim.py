@@ -15,9 +15,8 @@ import math
 import random
 from dataclasses import dataclass, field
 
-from .mission import Seen
 from .speed import SpeedConfig, Step
-from .types import FreeSpace, wrap
+from .types import FreeSpace, Seen, wrap
 
 ROBOT_R = 0.12
 SEE = {"wall": 1.0, "cabinet": 1.0, "chair": 0.95, "leg": 0.5, "cable": 0.6}  # 每一眼看见的概率

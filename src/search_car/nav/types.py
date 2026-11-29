@@ -55,3 +55,23 @@ class Pose:
         """从当前位置朝 heading + bearing 走 dist 米到达的点。"""
         h = math.radians(self.heading + bearing)
         return self.x + dist * math.sin(h), self.y + dist * math.cos(h)
+
+
+@dataclass(frozen=True)
+class Seen:
+    """看一眼 / 扫一圈的结果：可走区域（相对车头）+ 目标（相对车头的方位，没看到为 None）。"""
+
+    free: FreeSpace
+    target: float | None = None
+    target_close: bool = False  # 目标已经很近（交给靠近 / 到达判断）
+
+
+def group_by_bearing(per_col, hfov: float, n: int, max_range: float) -> FreeSpace:
+    """感知给的「每一列 (方位, 距离)」合并成 n 个等间隔方向，每个方向取最近的（保守）。"""
+    step = hfov / (n - 1)
+    out = []
+    for k in range(n):
+        b = -hfov / 2 + k * step
+        ds = [d for cb, d in per_col if abs(cb - b) <= step / 2]
+        out.append(min(ds) if ds else max_range)
+    return FreeSpace(tuple(-hfov / 2 + k * step for k in range(n)), tuple(out), max_range)

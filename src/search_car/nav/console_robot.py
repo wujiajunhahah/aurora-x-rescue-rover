@@ -17,9 +17,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..console_client import api, frame_bgr
-from .mission import Seen
 from .speed import SpeedConfig, Step
-from .types import FreeSpace, wrap
+from .types import FreeSpace, Seen, wrap
 
 
 @dataclass(frozen=True)

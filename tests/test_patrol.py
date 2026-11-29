@@ -453,20 +453,6 @@ def test_keep_searching_never_gives_up():
     assert patrol.s.result == "ABORTED"
 
 
-def test_patrol_stops_when_car_does_not_turn():
-    """轮子架空 / 没电 / 指令没到：转身指令发了车却没转。画面验证发现后停止巡检并说明原因。"""
-    for seed in range(20):
-        cfg = PatrolConfig(approach=False, keep_searching=True, compass=True)
-        sim = Sim(cfg, random.Random(seed), target=False)
-        sim.rotate = lambda direction, ms: True  # 指令「成功」，车没动
-        patrol = Patrol(sim, cfg)
-        patrol.start(0.0)
-        loop(sim, patrol, 120.0)
-        assert patrol.s.result == "ABORTED", patrol.events[-3:]
-        assert "not turning" in patrol.s.message
-        assert sim.t < 60, "两三次转身之内就该发现"
-
-
 def test_turn_check_does_not_fire_when_car_turns():
     """正常转动时转身验证不能误报（持续搜索 2 分钟，不应该被叫停）。"""
     for seed in range(20):
@@ -583,40 +569,6 @@ def test_coasting_car_does_not_lose_target_while_aligning():
     print(f"\ncoasting car: locked {locked}/120, lost while aligning {lost} times")
     assert locked >= 114
     assert lost <= 60
-
-
-@pytest.mark.parametrize("rate_err", [-0.5, 0.0, 2.0])
-def test_sweep_really_covers_full_circle_and_heading_stays_true(rate_err):
-    """没有目标时：宣布「扫完一圈」时真实视野确实覆盖了 360°，车头朝向估计最终收敛到真实朝向。
-
-    转速比标定慢一半 / 准 / 快 3 倍都要成立（罗盘每次转身后校正朝向和转动模型）。
-    罗盘在真车上默认关闭（D-019），这里打开它测罗盘本身。
-    """
-    cfg = PatrolConfig(approach=False, compass=True, rotate_deg_per_s=70)
-    for seed in range(6):
-        sim = Sim(cfg, random.Random(seed), target=False, rate_err=rate_err)
-        yaw0 = sim.yaw
-        patrol = Patrol(sim, cfg)
-        patrol.start(0.0)
-        seen, errs, last_rot = [False] * 72, [], None  # 真实世界每 5° 一格
-        while sim.t < 200 and patrol.active:
-            for arrival, dets, sig in sim.frames():
-                patrol.on_frame(arrival, dets, sig)
-            patrol.step(sim.t)
-            if patrol.s.phase == "SCAN" and not sim.moving(sim.t) and sim.t >= patrol.s.ready_at:
-                view = sim._yaw_at(sim.t) + sim.true_pan * (sim._servo_at(sim.t) - 90)
-                for k in range(-4, 5):  # 视野中间 ±20°
-                    seen[int(((view + 5 * k) % 360) // 5)] = True
-            rot = patrol._rot
-            if rot is not None and rot.kind == "rotate" and id(rot) != last_rot:
-                # 每次转身刚开始（车还没动）：罗盘刚确认过的朝向 vs 真实朝向
-                last_rot = id(rot)
-                errs.append(abs(wrap(rot.heading0 - (sim._yaw_at(sim.t) - yaw0))))
-            sim.t += 0.05
-        assert patrol.s.result == "NOT_FOUND", (rate_err, seed, patrol.events[-3:])
-        assert sum(seen) >= 68, f"rate x{1 + rate_err}: only {sum(seen) * 5} deg really seen"
-        late = sorted(errs[-len(errs) // 3 :])  # 朝向可能先偏、被罗盘重新对齐后要收敛到真值
-        assert late[len(late) // 2] <= 8, f"final heading error {late[len(late) // 2]:.0f} deg"
 
 
 class _Recorder:

@@ -14,8 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .floor import _group
-from .types import FreeSpace
+from .types import FreeSpace, group_by_bearing
 
 MODEL_ID = "depth-anything/Depth-Anything-V2-Small-hf"
 
@@ -124,4 +123,4 @@ class DepthModel:
             if hit is not None:
                 dist = min(c.max_range_m, c.cam_height_m * f / max(hit - v0, 1))
             per_col.append((math.degrees(math.atan2(u - ww / 2, f)), dist))
-        return _group(per_col, c.hfov_deg, c.bearings, c.max_range_m)
+        return group_by_bearing(per_col, c.hfov_deg, c.bearings, c.max_range_m)

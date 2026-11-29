@@ -17,16 +17,7 @@ from .memory import LocalMemory, MemoryConfig
 from .odometry import Odometry, OdometryConfig
 from .speed import SpeedConfig, Step, step_for
 from .station import StationConfig, next_station
-from .types import FreeSpace, wrap
-
-
-@dataclass(frozen=True)
-class Seen:
-    """看一眼 / 扫一圈的结果：可走区域（相对车头）+ 目标（相对车头的方位，没看到为 None）。"""
-
-    free: FreeSpace
-    target: float | None = None
-    target_close: bool = False  # 目标已经很近（交给靠近 / 到达判断）
+from .types import Seen, wrap
 
 
 class Robot(Protocol):
