@@ -270,5 +270,7 @@
   `patrol.py` 1102 → 940 行。`compass.py` 保留（视觉模块用它的 `ViewSig`，签名比较也还在用）。
 - 删颜色分割 `nav/floor.py`：办公室里分不开灰桌腿和灰地毯（D-030），已被深度法取代。
 - 导航依赖理顺：`Seen` 和「按方位合并」移进 `nav/types.py`；方案 D 的模拟（`cruise` → `sim`）和真车适配器不再依赖搁置的 `mission`。
+- `server.py` 712 行拆成 `server.py`（HTTP 路由 307 行）、`app.py`（装配取流/检测/巡检/控制/标定/记录）、`settings.py`（配置文件读写）、
+  `netcheck.py`（代理 TUN 检查，`console_client.preflight` 和控制台共用，原来各写一份）；旧的 `server.App` 等导入照样能用。
 - 没动：识别相关（`vision.py`、`enhance.py`、检测器，视觉同学负责），另一会话的 `agent/`。
 

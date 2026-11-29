@@ -20,6 +20,8 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from .netcheck import route_interface
+
 ROOT = Path(__file__).resolve().parents[2]
 CAMERA = "192.168.4.1"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 不走代理
@@ -115,10 +117,7 @@ def wait_for_detector(base: str, timeout: float = 120) -> str:
 
 def preflight(camera: str = CAMERA) -> list[str]:
     """上车前查网络：发往小车的流量不能走代理 TUN（会被截获），摄像头视频端口要连得上。"""
-    route = subprocess.run(["route", "-n", "get", camera], capture_output=True, text=True).stdout
-    iface = next(
-        (ln.split(":", 1)[1].strip() for ln in route.splitlines() if "interface:" in ln), "?"
-    )
+    iface = route_interface(camera) or "?"
     if iface.startswith("utun"):
         raise SystemExit(f"发往小车的流量走 {iface}（代理 TUN）：先退出 FlClash 再运行")
     with socket.socket() as s:

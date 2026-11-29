@@ -26,7 +26,7 @@ server.py：网页控制台（web/）、运行记录 captures/runs/、标定；�
 | 巡检 | `patrol.py` | 检测 + 画面签名 → 动作：扫描、确认、转向自检、闭环对准（D-020）、靠近、到达（D-025） | 真车验证中 |
 | 转动模型 / 覆盖 | `turnmodel.py`、`coverage.py` | 转速 + 滑行在线拟合；按方位记「看过没有」 | done |
 | 运动控制 | `link.py`（`MotionController`） | 动作 → WebSocket；急停、心跳、发送与状态分锁、失败计数 | done |
-| 控制台 | `server.py` + `web/` | 网页摇杆、舵机、急停、巡检、标定、运行记录 | done |
+| 控制台 | `server.py`（HTTP 路由）+ `app.py`（装配）+ `settings.py`（配置文件）+ `netcheck.py`（代理 TUN 检查）+ `web/` | 网页摇杆、舵机、急停、巡检、巡航、标定、运行记录 | done（D-033 拆分） |
 | 标定 | `calibrate.py`、`egomotion.py` | 画面平移 → 视场角、舵机方向、转速 | done（前进测中心默认关） |
 | 控制台客户端 | `console_client.py` | HTTP（不走代理）、取画面、起停控制台进程、等待就绪、网络预检；所有工具共用 | done（D-033） |
 | 导航 · 方案 D | 固件 v3 + `nav/cruise.py`、`sim.py`、`area.py` | 固件避障巡航 + 胶带虚拟墙；模拟器复刻评估 | 固件待上传（D-032） |
