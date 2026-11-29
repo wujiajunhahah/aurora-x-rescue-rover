@@ -45,7 +45,7 @@ arduino-libs/               固定版本的开源 Arduino 库
 src/search_car/             电脑端 Python 包
 docs/viewer/                three.js：最终演示动画 demo.html + 3D 零件查看器（./tools/serve_viewer.sh）
 web/  src/search_car/server.py   手机/电脑控制台（./scripts/run_console.sh --mock），见 docs/APP.md
-src/search_car/patrol.py    巡检扫描状态机，见 docs/PATROL.md
+src/search_car/patrol/     巡检扫描状态机（骨架 + 扫描/对准/靠近三阶段），见 docs/PATROL.md
 src/search_car/nav/         有障碍物场地的导航（仿真中），见 docs/NAVIGATION_PLAN.md
 config/targets.json         目标、检测器、增强、靠近参数（换目标只改这里）
 docs/history/               项目全过程页（时间线、误差、图片视频）

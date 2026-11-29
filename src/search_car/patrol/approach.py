@@ -1,0 +1,113 @@
+"""靠近与到达（D-025）：分段前进、偏航修正；固件闸门停车后画面不再变化 → ARRIVED。
+
+混入 Patrol 使用：依赖 core.Patrol 的状态（s、cfg、turn、last_size、noise、_sig_last）
+和动作原语（_arm、_step_rotation、_start_rotation、_gone、_lost、_finish、_event）。
+"""
+
+from __future__ import annotations
+
+import statistics
+
+from ..detection import Detection
+from .signature import sig_diff
+from .state import _Rotation
+
+
+class ApproachPhase:
+    # ---------------- 靠近与到达 ----------------
+    def _aligned(self, now: float, msg: str) -> None:
+        if not self.cfg.approach:
+            self._finish("LOCKED", msg, signal=None)
+            return
+        self._event(msg)
+        self.s.phase, self.s.approach_steps, self.s.stall, self.s.blind = "APPROACH", 0, 0, 0
+        self.s.full, self.s.final_left, self._recent_e = 0, -1, []
+        self._arm(self.cfg.arrive_cm)
+        self.act.signal("approach")
+        self._forward(now)
+
+    def _forward(self, now: float) -> None:
+        far, mid, near = self.cfg.approach_ms
+        size, close = self.last_size, self.cfg.close_size
+        ms = far if size < self.cfg.far_size else mid if size < close else near
+        self.s.approach_steps += 1
+        self.s.message = f"Approaching, step {self.s.approach_steps} ({ms} ms)"
+        self._sig_ref, self.s.stall_check, self._win_sig = self._sig_last, True, None
+        self._rot = _Rotation(1, [ms], next_at=now, kind="forward")
+        self._step_rotation(now)
+
+    def _on_approach_frame(self, now: float, det: Detection | None, sig) -> None:
+        if self.s.stall_check:  # 前进脉冲之后的第一帧：车有没有动？
+            self.s.stall_check = False
+            if sig is not None and self._sig_ref is not None:
+                thr = max(self.cfg.stall_floor, self.cfg.stall_noise_k * (self.noise or 0.0))
+                grew = (
+                    det is not None
+                    and self.last_size > 0
+                    and self._size(det) > self.last_size * (1 + self.cfg.stall_growth)
+                )
+                diff = sig_diff(sig, self._sig_ref)
+                moved = grew or diff >= thr
+                self.s.stall = 0 if moved else self.s.stall + 1
+                if not moved:
+                    self._event(f"No movement after forward step (diff {diff:.4f} < {thr:.4f})")
+                if self.s.stall >= self.cfg.stall_confirm:
+                    msg = "Arrived: stopped at the set distance"
+                    self._finish("ARRIVED", msg, signal="arrived")
+                    return
+        if self.s.approach_steps >= self.cfg.approach_max_steps:
+            self._finish("ABORTED", "Approach took too many steps")
+            return
+        if self.s.final_left >= 0:  # 已视觉到达：直走最后几小步就停，不再看框（贴近时框会乱跳）
+            self._final_step(now)
+            return
+        if det is None:
+            if (
+                self.last_size >= self.cfg.close_size
+                and self.s.blind < self.cfg.approach_blind_steps
+            ):
+                self.s.blind += 1
+                self._forward(now)  # 太近只拍到腿：慢慢再走，固件闸门会在设定距离停住
+                self.s.message = "Very close, creeping forward"
+            elif self._gone(now):
+                self._approach_lost(now, "Target lost while approaching")
+            return
+        self.s.blind, self.s.last_seen = 0, now
+        self.last_size = self._size(det)
+        e = self._offset(det)
+        self.target_rel = e
+        full = bool(self.cfg.arrive_box_h) and det.h >= self.cfg.arrive_box_h
+        self.s.full = self.s.full + 1 if full else 0
+        if self.s.full >= self.cfg.arrive_frames:  # 视觉到达：超声波可能测不到细目标，靠框高判断
+            self._event(f"Target fills {det.h:.0%} of the frame")
+            self.s.final_left = self.cfg.final_steps
+            self._final_step(now)
+            return
+        limit = max(self.cfg.approach_realign_deg, 0.8 * self.turn.deg(self.cfg.min_pulse_ms))
+        self._recent_e = (self._recent_e + [e])[-3:]
+        if self.last_size >= self.cfg.close_size:
+            # 很近时框忽宽忽窄、中心乱跳（真车单帧 ±10~23°），按单帧修正只会来回扭：
+            # 用最近 3 帧的中位数，门槛放宽一半；真偏了照样修，免得斜着蹭过去超声波测不到
+            e = statistics.median(self._recent_e)
+            limit *= 1.5
+        if abs(e) > limit:
+            self.s.message = f"Drifted {e:+.0f} deg, correcting before moving on"
+            turn = self.cfg.align_gain * e
+            self._recent_e = [x - turn for x in self._recent_e]  # 车头转过去了，记下的偏差跟着变
+            self._start_rotation(now, turn)
+        else:
+            self._forward(now)
+
+    def _final_step(self, now: float) -> None:
+        if self.s.final_left <= 0:
+            self.act.stop()
+            self._finish("ARRIVED", "Arrived: target fills the frame", "arrived")
+            return
+        self.s.final_left -= 1
+        self._forward(now)
+        self.s.message = f"Almost there, {self.s.final_left + 1} short step(s) to go"
+
+    def _approach_lost(self, now: float, why: str) -> None:
+        self._arm(0)
+        self.act.signal("search")
+        self._lost(now, why)

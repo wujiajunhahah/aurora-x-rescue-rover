@@ -1,7 +1,7 @@
 # 巡检扫描（patrol）
 
 目标：**保证能扫到目标（人）**，确认后对准、靠近，并在设定距离（默认 40 cm）停车，用板载声光提示「已到达」。
-代码：`src/search_car/patrol.py`（状态机）、`src/search_car/vision.py`（检测接口）、
+代码：`src/search_car/patrol/`（状态机：`core.py` 骨架，`scan.py` / `align.py` / `approach.py` 三个阶段，`config.py` 参数）、`src/search_car/vision.py`（检测接口）、
 `tests/test_patrol.py`（仿真测试）、`tools/calibrate_camera.py`（标定）。
 
 ## 1. 为什么这样设计

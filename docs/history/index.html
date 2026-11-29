@@ -538,6 +538,12 @@ const EVENTS = [
              "导航依赖只指向 types：方案 D 的模拟和真车适配器不再牵连搁置的站点式导航",
              "控制台 server.py 712 行拆成 HTTP 路由 / 应用装配 / 配置文件 / 网络检查四个文件"],
     refs: "src/search_car/console_client.py · tools/offline/ · src/search_car/nav/__init__.py · D-033" },
+  { date: "2026-11-29", kind: "fix", title: "巡检拆包：940 行的 patrol.py 按阶段分文件（D-033）",
+    points: ["最大的文件 patrol.py 拆成 patrol/ 包：骨架 core（360 行）+ 扫描 scan、对准 align、靠近 approach 三个阶段",
+             "参数 config、硬件接口 actuator、画面变化度量 signature、状态数据 state 各自一个小文件",
+             "方法体用脚本按行号原样搬过去，不手抄；旧的导入写法照样能用",
+             "验证：240 个仿真场景（锁定、靠近、无目标、接反、只转舵机、人偶）的完整事件日志拆前拆后逐字节一致"],
+    refs: "src/search_car/patrol/ · D-033" },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],

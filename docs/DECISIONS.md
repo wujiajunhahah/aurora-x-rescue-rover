@@ -272,5 +272,10 @@
 - 导航依赖理顺：`Seen` 和「按方位合并」移进 `nav/types.py`；方案 D 的模拟（`cruise` → `sim`）和真车适配器不再依赖搁置的 `mission`。
 - `server.py` 712 行拆成 `server.py`（HTTP 路由 307 行）、`app.py`（装配取流/检测/巡检/控制/标定/记录）、`settings.py`（配置文件读写）、
   `netcheck.py`（代理 TUN 检查，`console_client.preflight` 和控制台共用，原来各写一份）；旧的 `server.App` 等导入照样能用。
+- `patrol.py` 940 行拆成 `patrol/` 包（`from search_car.patrol import …` 不变）：`config`（参数）、`actuator`（硬件接口）、
+  `signature`（画面变化度量）、`state`（状态数据）、`core`（状态机骨架：接口、帧分发、转动执行、丢失/结束，360 行）、
+  `scan` / `align` / `approach`（三个阶段各一个混入类，113~155 行）。方法体用脚本按行号原样搬，不手抄。
+  验证：240 个仿真场景（锁定、靠近、无目标、接反、只转舵机、人偶 × 40 个种子）的完整事件日志重构前后逐字节一致。
+  取舍：三个阶段仍通过 `self` 共享状态（混入），没有硬拆成独立对象——真车验证过的逻辑，按阶段分文件已够读，硬拆风险大于收益。
 - 没动：识别相关（`vision.py`、`enhance.py`、检测器，视觉同学负责），另一会话的 `agent/`。
 

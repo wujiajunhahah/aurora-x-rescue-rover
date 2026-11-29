@@ -23,7 +23,7 @@ server.py：网页控制台（web/）、运行记录 captures/runs/、标定；�
 | 目标注册 | `targets.py` + `config/targets.json` | 目标名 → 检测器配置 + 靠近参数（瓶子、人偶、人） | done |
 | 检测组装 | `vision.py`（`build_detector`、`EnhancedDetector`、`DetectionWorker`） | 配置 → 检测器（YOLO 或「包.模块:类名」）；只处理最新帧 | done |
 | 图像增强 | `enhance.py`（郭振轩） | 帧 → 增强帧（局部归一化 + 缩放补边预设 `mannequin_114_input`） | wip |
-| 巡检 | `patrol.py` | 检测 + 画面签名 → 动作：扫描、确认、转向自检、闭环对准（D-020）、靠近、到达（D-025） | 真车验证中 |
+| 巡检 | `patrol/`（`core` 骨架 + `scan` / `align` / `approach` 三阶段 + `config`、`actuator`、`signature`、`state`） | 检测 + 画面签名 → 动作：扫描、确认、转向自检、闭环对准（D-020）、靠近、到达（D-025） | 真车验证中（D-033 拆包） |
 | 转动模型 / 覆盖 | `turnmodel.py`、`coverage.py` | 转速 + 滑行在线拟合；按方位记「看过没有」 | done |
 | 运动控制 | `link.py`（`MotionController`） | 动作 → WebSocket；急停、心跳、发送与状态分锁、失败计数 | done |
 | 控制台 | `server.py`（HTTP 路由）+ `app.py`（装配）+ `settings.py`（配置文件）+ `netcheck.py`（代理 TUN 检查）+ `web/` | 网页摇杆、舵机、急停、巡检、巡航、标定、运行记录 | done（D-033 拆分） |
@@ -35,7 +35,7 @@ server.py：网页控制台（web/）、运行记录 captures/runs/、标定；�
 
 新增模块前，先在 `docs/PROJECT_STATUS.md` 的表里占位并标注负责人，避免重复开发。
 
-## 3. 巡检状态机（`patrol.py`，详见 docs/PATROL.md）
+## 3. 巡检状态机（`patrol/`，详见 docs/PATROL.md）
 
 `扫描 SCAN → 确认 CONFIRM →（转向未标定时）自检 PROBE → 对准 ALIGN → 靠近 APPROACH → 到达 ARRIVED`；
 转身 TURN 途中看到目标会刹车去确认；跟丢（1.5 s 没看到）回到最后看到的方向附近重扫。
