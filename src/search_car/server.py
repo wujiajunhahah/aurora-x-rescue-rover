@@ -29,9 +29,11 @@ from .protocol import (
     Light,
     Motion,
     encode_arrival,
+    encode_avoid_now,
     encode_estop_distance,
     encode_light,
     encode_sound,
+    encode_wall,
     encode_watchdog,
 )
 from .runlog import RunLogger
@@ -239,6 +241,9 @@ class App:
             try:
                 if self.ctl.estopped and self.patrol.active:
                     self.patrol.stop("Emergency stop")
+                if self.ctl.fail_streak >= 3 and self.ctl.cruise_speed:
+                    self.ctl.release()
+                    self.ctl._note("cruise stopped: commands are not reaching the car")
                 if self.ctl.fail_streak >= 3 and (self.patrol.active or self.calibrating):
                     self.cancel_calibration()
                     self.patrol.stop("Commands are not reaching the car (WiFi lost?)")
@@ -484,7 +489,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         body = self._body()
         ctl = self.app.ctl
-        if path in ("/api/hold", "/api/pulse") and not self.app.drive:
+        if path in ("/api/hold", "/api/pulse", "/api/cruise") and not self.app.drive:
             return self._json({"ok": False, "error": "driving disabled (--no-drive)"}, 403)
         if path == "/api/hold":
             motion = MOTIONS.get(body.get("motion", ""))
@@ -521,6 +526,20 @@ class Handler(SimpleHTTPRequestHandler):
             self.app.cancel_calibration()
             self.app.patrol.stop("Stopped by user", by_user=True)
             return self._json({"ok": True})
+        if path == "/api/cruise":  # 固件 v3 避障巡航（方案 D）：start / stop / avoid
+            action = body.get("action")
+            if action == "start":
+                if ctl.estopped:
+                    return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+                if self.app.patrol.active or self.app.calibrating:
+                    return self._json({"ok": False, "error": "stop the patrol first"}, 409)
+                if "wall" in body:
+                    ctl.command(encode_wall(int(body["wall"])))
+                return self._json({"ok": ctl.cruise(int(body.get("speed", 75)))})
+            if action == "avoid":
+                ctl.command(encode_avoid_now())
+                return self._json({"ok": True})
+            return self._json({"ok": ctl.release()})
         if path == "/api/servo_center":  # 当前角度设为「摄像头正对车头」，立即生效并保存
             angle = max(35, min(145, int(body.get("angle", ctl.servo_angle))))
             self.app.set_servo_center(angle)

@@ -40,6 +40,9 @@ class MockWorld:
         self.battery_v = 7.78
         self.t0 = time.monotonic()
         self._last = time.monotonic()
+        self.cruise, self.cruise_last = 0, 0.0  # 模拟固件 v3 避障巡航（3×3 m 胶带围栏）
+        self.cruise_turn_until, self.cruise_turn = 0.0, Motion.ROTATE_RIGHT
+        self.wall_hits = 0
 
     def apply_text(self, text: str) -> None:
         self.step()  # 先把到这一刻为止的运动算完，再换指令（否则停车会吞掉最后一段转动）
@@ -47,8 +50,24 @@ class MockWorld:
         if m:
             code, ms = int(m.group(1)), int(m.group(2))
             with self.lock:
+                self.cruise = 0
                 self.motion = Motion(code) if 1 <= code <= 7 else Motion.STOP
                 self.pulse_until = time.monotonic() + ms / 1000 if ms else 0.0  # 模拟固件 v2 计时
+            return
+        m = re.fullmatch(r"\$M(\d+)#", text)
+        if m:
+            with self.lock:
+                speed = int(m.group(1))
+                if speed and not self.cruise:
+                    self.cruise_turn_until, self.pulse_until = 0.0, 0.0
+                if not speed and self.cruise:
+                    self.motion = Motion.STOP
+                self.cruise, self.cruise_last = speed, time.monotonic()
+            return
+        if text == "$N#":
+            with self.lock:
+                if self.cruise and not self.cruise_turn_until:
+                    self._cruise_turn(time.monotonic())
             return
         m = re.fullmatch(r"\$B(\d{3})#", text)
         if m:
@@ -77,6 +96,8 @@ class MockWorld:
             rad = math.radians(self.yaw)
             fx, fz = math.sin(rad), -math.cos(rad)
             rx, rz = math.cos(rad), math.sin(rad)
+            if self.cruise:
+                self._cruise_step(now)
             if self.motion == Motion.FORWARD and self.arrived:
                 self.motion, self.pulse_until = Motion.STOP, 0.0  # 闸门锁住前进
             if self.motion == Motion.FORWARD:
@@ -99,6 +120,28 @@ class MockWorld:
             if self.pulse_until and now >= self.pulse_until:
                 self.motion, self.pulse_until = Motion.STOP, 0.0
             self.battery_v = max(6.4, 7.78 - 0.0004 * (now - self.t0))
+
+    def _cruise_turn(self, now: float) -> None:
+        self.cruise_turn = self.rng.choice((Motion.ROTATE_LEFT, Motion.ROTATE_RIGHT))
+        self.cruise_turn_until = now + self.rng.uniform(0.47, 0.75)
+
+    def _cruise_step(self, now: float) -> None:
+        """模拟固件巡航（持锁调用）：直走；出 3×3 m 胶带框或前方近就随机转开；没有心跳就停。"""
+        if now - self.cruise_last > 0.6:
+            self.cruise, self.motion = 0, Motion.STOP
+            return
+        if self.cruise_turn_until:
+            self.motion = self.cruise_turn
+            if now >= self.cruise_turn_until:
+                self.cruise_turn_until = 0.0
+            return
+        self.motion = Motion.FORWARD
+        rad = math.radians(self.yaw)
+        ax, az = self.x + 0.1 * math.sin(rad), self.z - 0.1 * math.cos(rad)
+        cm = self._ultrasonic_unlocked()
+        if max(abs(ax), abs(az)) > 1.5 or (cm is not None and cm < 20):
+            self.wall_hits += max(abs(ax), abs(az)) > 1.5
+            self._cruise_turn(now)
 
     def bearing_to_target(self) -> tuple[float, float]:
         """相机视线（含舵机偏转）到目标的方位角（度，右为正）和距离（米）。"""

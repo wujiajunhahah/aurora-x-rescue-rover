@@ -67,6 +67,30 @@ int iCmdSpeed = 0;                // 本条指令的速度，0 表示用默认 i
 int iPreSpeed = 0;
 unsigned long ulLastSonarMs = 0;
 bool bForwardBlocked = false;     // 急停后禁止继续前进，直到收到非前进指令
+// v3：避障巡航（方案 D，docs/NAVIGATION_PLAN.md §12）。$M<速度># 开始 / 心跳，$M0# 或任何运动指令退出。
+//   直走 → 超声波前方近：后退、左转 45° 测、右转 90° 测、转向更空的一边
+//        → 车底红外压到胶带（虚拟墙）：后退、往没压线的一侧转 100°~160°
+//   电脑发 $N# = 马上按「前方有障碍」处理（画面不动 = 顶在超声波没听到的东西上）
+// 转角按速度 75 时约 213°/s 换算成时长。
+#define L_TRACK_PIN A2            // 三路巡线红外（官方例程 09.Track_Print 的接法）
+#define M_TRACK_PIN A1
+#define R_TRACK_PIN A0
+#define CRUISE_AVOID_CM 20        // 前方小于它就避障
+#define CRUISE_PROBE_MS 210       // 试探转角约 45°
+#define CRUISE_BACK_MS 300        // 避障前后退（约 5 cm）
+#define CRUISE_SETTLE_MS 150      // 转完停稳再测距
+#define WALL_TURN_MIN_MS 470      // 压线后转 100°~160°
+#define WALL_TURN_MAX_MS 750
+int iCruiseSpeed = 0;             // 0 = 不在巡航
+uint8_t uCruisePhase = 0;         // 0 直走 / 1 后退 / 2~5 左右试探 / 6 转向 / 7 压线后退 / 8 压线转开
+unsigned long ulPhaseUntil = 0;
+float fLeftCm = 0;
+uint8_t uWallSide = 0;            // 压线的传感器：1 左 2 中 4 右（按位）
+int iWallDelta = 150;             // 读数和起点地面相差这么多 = 压到胶带（0 关闭虚拟墙）
+int iFloorBase[3] = {0, 0, 0};    // 巡航开始时读的地面基准（车放在范围里面）
+unsigned int uAvoids = 0, uWallHits = 0;
+unsigned int uReportMs = 0;       // 每隔这么久从串口打印一行读数（0 关闭）
+unsigned long ulLastReportMs = 0;
 
 // ---- 固件 v2：到达闸门与板载声光（$A / $L / $S） ----
 // $A<厘米>#：电脑在「靠近」阶段开启；前进时超声波读数小于它就停车、锁住前进并播放「到达」灯语。$A0# 关闭并解锁。
@@ -177,6 +201,8 @@ void setServoAngle(uint8_t servoPin, int angle);                                
 void WiFi_Control();                                                                           // WiFi遥控小车 WiFi control car function
 void set_Car_Mode();                                                                           // 设置小车遥控模式 Set the car remote control mode
 float getDistanceCm();                                                                         // v2：超声波测距
+void updateCruise(unsigned long now);                                                          // v3：避障巡航
+void reportSensors(unsigned long now);                                                         // v3：打印读数
 void buzzerTone(unsigned int hz);                                                              // v2：蜂鸣器硬件方波
 void setLightPattern(uint8_t p);                                                               // v2：切换灯语
 void updateLights();                                                                           // v2：灯语动画
@@ -567,6 +593,30 @@ void parseSerialData(char* dataBuffer) {
         setLightPattern(constrain(strtol(dataBuffer + 1, NULL, 10), 0, 5));
       } else if (dataBuffer[0] == 'S') {  // v2：声音开关
         bMuted = strtol(dataBuffer + 1, NULL, 10) == 0;
+      } else if (dataBuffer[0] == 'M') {  // v3：避障巡航；重发同一条 = 心跳（喂看门狗），$M0# 停
+        int v = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 255);
+        if (v == 0) {
+          if (iCruiseSpeed) uCurCarState = STOP;
+        } else if (!iCruiseSpeed) {
+          randomSeed(micros());
+          iFloorBase[0] = analogRead(L_TRACK_PIN);  // 起点地面当基准：胶带要和它差得够多
+          iFloorBase[1] = analogRead(M_TRACK_PIN);
+          iFloorBase[2] = analogRead(R_TRACK_PIN);
+          uCruisePhase = 0;
+          ulPulseUntil = 0;
+          bForwardBlocked = false;
+          uCurCarState = FORWARD;
+        }
+        iCruiseSpeed = v;
+        iCmdSpeed = v;
+        ulLastCmdMs = millis();
+      } else if (dataBuffer[0] == 'N') {  // v3：电脑说卡住了：马上避障
+        if (iCruiseSpeed && uCruisePhase == 0) bForwardBlocked = true;
+      } else if (dataBuffer[0] == 'V') {  // v3：虚拟墙灵敏度（0 关闭）
+        iWallDelta = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 1023);
+      } else if (dataBuffer[0] == 'T') {  // v3：读数打印周期
+        long v = strtol(dataBuffer + 1, NULL, 10);
+        uReportMs = v <= 0 ? 0 : constrain(v, 50, 5000);
       }
       // memcpy(Data_Servo, dataBuffer + 1, 3);
       // uCurServoAngle = strtol(Data_Servo, NULL, 10);
@@ -577,6 +627,7 @@ void parseSerialData(char* dataBuffer) {
       // Serial.print("Car state:");
       // Serial.println(strtol(Data_Array[0], NULL, 10));
       uCurCarState = strtol(Data_Array[0], NULL, 10);  // Control the car status
+      iCruiseSpeed = 0;  // v3：任何运动指令（包括停车）都退出巡航
       // v2：第 2、3 个字段为脉冲时长和速度（官方 APP 发 0）
       long lMs = DataArraySize > 1 ? strtol(Data_Array[1], NULL, 10) : 0;
       long lSpeed = DataArraySize > 2 ? strtol(Data_Array[2], NULL, 10) : 0;
@@ -661,6 +712,8 @@ void WiFi_Control() {
       ulPulseUntil = 0;
     }
   }
+  if (iCruiseSpeed) updateCruise(now);
+  reportSensors(now);
   if ((bForwardBlocked || bArrived) && uCurCarState == FORWARD) {
     uCurCarState = STOP;
   }
@@ -804,4 +857,113 @@ void set_Car_Mode() {
     }
     delay(10);
   }
+}
+
+/**
+ * @brief v3：车底三路红外里和起点地面差得够多的（压到胶带），按位：1 左 2 中 4 右
+ */
+uint8_t wallSensors() {
+  if (!iWallDelta) return 0;
+  int v[3] = {analogRead(L_TRACK_PIN), analogRead(M_TRACK_PIN), analogRead(R_TRACK_PIN)};
+  uint8_t bits = 0;
+  for (int i = 0; i < 3; i++) {
+    if (abs(v[i] - iFloorBase[i]) > iWallDelta) bits |= (1 << i);
+  }
+  return bits;
+}
+
+void cruisePhase(uint8_t phase, uint8_t state, unsigned long now, unsigned long ms) {
+  uCruisePhase = phase;
+  uCurCarState = state;
+  ulPhaseUntil = now + ms;
+}
+
+float probeCm() {
+  float d = getDistanceCm();
+  return d < 0 ? 200 : d;  // 没有回波 = 2 m 内没东西
+}
+
+/**
+ * @brief v3：避障巡航的一步（不阻塞；看门狗：电脑超过 uWatchdogMs 没发心跳就停车退出）
+ */
+void updateCruise(unsigned long now) {
+  if (uWatchdogMs && now - ulLastCmdMs > uWatchdogMs) {
+    iCruiseSpeed = 0;
+    uCurCarState = STOP;
+    return;
+  }
+  if (uCruisePhase == 0) {
+    uCurCarState = FORWARD;
+    uint8_t w = wallSensors();
+    if (w) {  // 虚拟墙优先：压线说明已经到边了
+      uWallHits++;
+      uWallSide = w;
+      cruisePhase(7, BACKWARD, now, CRUISE_BACK_MS);
+    } else if (bForwardBlocked) {  // 固件急停（$U）或电脑 $N# 先触发了
+      bForwardBlocked = false;
+      uAvoids++;
+      cruisePhase(1, BACKWARD, now, CRUISE_BACK_MS);
+    } else if (now - ulLastSonarMs >= 60) {
+      ulLastSonarMs = now;
+      float d = getDistanceCm();
+      if (d > 0 && d < CRUISE_AVOID_CM) {
+        uAvoids++;
+        cruisePhase(1, BACKWARD, now, CRUISE_BACK_MS);
+      }
+    }
+    return;
+  }
+  if ((long)(now - ulPhaseUntil) < 0) return;
+  switch (uCruisePhase) {
+    case 1: cruisePhase(2, LEFT_ROTATE, now, CRUISE_PROBE_MS); break;
+    case 2: cruisePhase(3, STOP, now, CRUISE_SETTLE_MS); break;
+    case 3:
+      fLeftCm = probeCm();
+      cruisePhase(4, RIGHT_ROTATE, now, 2 * CRUISE_PROBE_MS);
+      break;
+    case 4: cruisePhase(5, STOP, now, CRUISE_SETTLE_MS); break;
+    case 5: {
+      float fRightCm = probeCm();
+      if (fLeftCm < CRUISE_AVOID_CM && fRightCm < CRUISE_AVOID_CM) {
+        cruisePhase(6, RIGHT_ROTATE, now, 3 * CRUISE_PROBE_MS);  // 两边都堵：掉头
+      } else if (fLeftCm > fRightCm) {
+        cruisePhase(6, LEFT_ROTATE, now, 2 * CRUISE_PROBE_MS);
+      } else {
+        cruisePhase(0, FORWARD, now, 0);
+      }
+      break;
+    }
+    case 7: {  // 压线后退完：往没压线的一侧转（只有左压线 → 右转；只有右 → 左转；其他随机）
+      uint8_t st = uWallSide == 1 ? RIGHT_ROTATE : uWallSide == 4 ? LEFT_ROTATE
+                 : (random(2) ? LEFT_ROTATE : RIGHT_ROTATE);
+      cruisePhase(8, st, now, random(WALL_TURN_MIN_MS, WALL_TURN_MAX_MS));
+      break;
+    }
+    default: cruisePhase(0, FORWARD, now, 0); break;
+  }
+}
+
+/**
+ * @brief v3：每 uReportMs 打印一行：T,左,中,右,超声波cm,运动状态,巡航阶段,避障次数,压线次数
+ * 拔掉摄像头线时经 USB 看（离线脚本的烧录步骤会读它测胶带对比度）。
+ */
+void reportSensors(unsigned long now) {
+  if (!uReportMs || now - ulLastReportMs < uReportMs) return;
+  ulLastReportMs = now;
+  Serial.print("T,");
+  Serial.print(analogRead(L_TRACK_PIN));
+  Serial.print(',');
+  Serial.print(analogRead(M_TRACK_PIN));
+  Serial.print(',');
+  Serial.print(analogRead(R_TRACK_PIN));
+  Serial.print(',');
+  Serial.print(getDistanceCm(), 0);
+  Serial.print(',');
+  Serial.print(uCurCarState);
+  Serial.print(',');
+  Serial.print(iCruiseSpeed ? uCruisePhase : 255);
+  Serial.print(',');
+  Serial.print(uAvoids);
+  Serial.print(',');
+  Serial.println(uWallHits);
 }

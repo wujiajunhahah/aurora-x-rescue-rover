@@ -84,3 +84,29 @@ def encode_servo(angle: int) -> str:
     if not 0 <= angle <= 180:
         raise ValueError(f"servo angle out of range: {angle}")
     return f"$B{angle:03d}#"
+
+
+def encode_cruise(speed: int) -> str:
+    """固件 v3：避障巡航（方案 D）。重发同一条 = 心跳；0 = 停。任何运动指令也会退出巡航。"""
+    if not 0 <= speed <= 255:
+        raise ValueError(f"cruise speed out of range: {speed}")
+    return f"$M{int(speed)}#"
+
+
+def encode_avoid_now() -> str:
+    """固件 v3：巡航中马上按「前方有障碍」处理（电脑发现画面不动 = 顶在超声波没听到的东西上）。"""
+    return "$N#"
+
+
+def encode_wall(delta: int) -> str:
+    """固件 v3：虚拟墙灵敏度：车底红外读数和起点地面相差超过它 = 压到胶带（0 关闭）。"""
+    if not 0 <= delta <= 1023:
+        raise ValueError(f"wall delta out of range: {delta}")
+    return f"$V{int(delta)}#"
+
+
+def encode_report(ms: int) -> str:
+    """固件 v3：每 ms 毫秒从串口打印一行传感器读数（0 关闭；拔掉摄像头线时经 USB 看）。"""
+    if not 0 <= ms <= 5000:
+        raise ValueError(f"report ms out of range: {ms}")
+    return f"$T{int(ms)}#"

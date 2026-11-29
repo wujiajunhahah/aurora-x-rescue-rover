@@ -1,32 +1,30 @@
-"""一键离线全测：按 docs/NAVIGATION_PLAN.md 第 5 节的阶段，把识别以外要上车测的数据一次测完。
+"""一键离线真车测试：方案 D（超声波避障 + 虚拟墙 + 卡住兜底，docs/NAVIGATION_PLAN.md §12）。
 
     cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
-    ../.venv/bin/python tools/offline_session.py                 # 全部步骤（每步开始前会问）
-    ../.venv/bin/python tools/offline_session.py --steps depth,brake,straight   # 只跑这几步
-    ../.venv/bin/python tools/offline_session.py --mock --yes --quick           # 模拟器演练全流程
+    ../.venv/bin/python tools/offline_session.py                 # 方案 D 全套（每步开始前会问）
+    ../.venv/bin/python tools/offline_session.py --steps lifted,avoid   # 只跑这几步
+    ../.venv/bin/python tools/offline_session.py --mock --yes --quick   # 模拟器演练全流程
 
-不需要外网（深度模型强制用本机缓存）。电脑连 Yahboom_ESP32_WIFI，先退出 FlClash（TUN 会截获小车流量）。
+不需要外网。电脑连 Yahboom_ESP32_WIFI，先退出 FlClash（TUN 会截获小车流量）。
 每一步开始前会说明要怎么摆、确认安全：回车 = 开始，s = 跳过，q = 结束整个会话。
 任何时候 Ctrl+C = 急停；之后会问要不要继续下一步。中途断电、出错也不丢：每步做完就写盘。
 
-步骤（括号里是计划阶段）：
-  env       环境：代码版本、配置、网络路由、深度模型能离线加载          （车不动）
-  depth     深度测距：卷尺对比 + 拟合地面几何                        （阶段 2，车不动）
-  capture   原地转 4 个朝向拍素材（装膜）                            （阶段 2，只原地转）
-  motion    转动 / 前进曲线                                          （阶段 1）
-  brake     冲向纸箱，固件超声波急停，量停在哪 × 3                    （阶段 1：延迟 + 刹车）
-  straight  直走约 1 m，量前进距离和偏航 × 3                         （阶段 1：速度 + 偏航）
-  walk      深度感知避障，朝前走 2 m（不找目标）× 3                   （阶段 3）
-  cruise    3×3 m 站点巡航 3 min（不找目标）                         （阶段 4）
-  mission   3×3 m 找人偶（藏在障碍物后）× 5                          （阶段 5）
+默认步骤（方案 D）：
+  env       环境：代码版本、配置、网络路由                              （车不动）
+  firmware  烧录固件 v3 + 用 USB 读车底红外：地毯 vs 胶带对比度          （拔摄像头线、车轮架空）
+  lifted    架空试巡航：车轮该往前转；发「卡住」后该后退再转向           （车轮架空）
+  avoid     超声波避障 × 3：纸箱挡在前面，看它是否停下、转向空的一边
+  tape      虚拟墙 × 3：车头朝胶带，看它是否压线就后退、转回框里
+  search    3×3 m 找人偶 × 5：巡航 → 看到人偶 → 巡检对准靠近停车；画面不动就让固件避障
   patrol    基线：旧巡检在空地找人偶 × 1                             （对照）
-没覆盖：阶段 0（超声波读数回传电脑）要改固件并上传，不在这个脚本里做。
+旧的导航计划阶段 1~5（深度感知站点式，先搁置）仍可用 --steps 选：
+  depth capture motion brake straight walk station mission
 
 记录都在 captures/sessions/offline_<时间>/：
   report.md       人看的报告（每步的表格、验收判定、你的备注）
   session.json    全部数据（机器读）；每一步做完就更新
-  NN_<步骤>/      每步自己的文件：step.json、画面（frames/ + perceive.jsonl，可离线回放）、事件、控制台输出
-  console/        导航用控制台的完整运行记录（指令、画面、日志）
+  NN_<步骤>/      每步自己的文件：step.json、画面（frames/）、事件、红外读数
+  console/        控制台的完整运行记录（每条指令、日志）
 """
 
 # ruff: noqa: E501  报告模板里的中文长句不拆行，读起来更清楚
@@ -59,17 +57,27 @@ from search_car.nav.speed import SpeedConfig  # noqa: E402
 
 STEPS = (
     ("env", "环境与离线检查", "车不动"),
+    ("firmware", "烧录固件 v3 + 红外对比度", "车不动"),
+    ("lifted", "架空试巡航", "车轮架空"),
+    ("avoid", "超声波避障（方案 D）", "会动"),
+    ("tape", "虚拟墙（方案 D）", "会动"),
+    ("search", "3×3 m 找人偶（方案 D）", "会动"),
     ("depth", "深度测距（阶段 2）", "车不动"),
     ("capture", "原地 360° 素材（阶段 2）", "只原地转"),
     ("motion", "转动 / 前进曲线（阶段 1）", "会动"),
     ("brake", "急停停车距离（阶段 1）", "会动"),
     ("straight", "直走偏航（阶段 1）", "会动"),
     ("walk", "避障走 2 m（阶段 3）", "会动"),
-    ("cruise", "站点巡航 3 min（阶段 4）", "会动"),
+    ("station", "站点巡航 3 min（阶段 4，搁置）", "会动"),
     ("mission", "3×3 m 找人偶（阶段 5）", "会动"),
     ("patrol", "基线：旧巡检找人偶", "会动"),
 )
 TARGET = "mannequin-cv"
+DEFAULT_STEPS = "env,firmware,lifted,avoid,tape,search,patrol"
+DEPTH_STEPS = {"depth", "walk", "station", "mission"}  # 要深度模型的旧步骤
+CRUISE_SPEED = 75
+WALL_DELTA_DEFAULT = 150  # 没测红外对比度时的虚拟墙灵敏度
+FROZEN_S = 1.5  # 画面这么久不动 = 卡住，让固件避障（模拟器 20/20 用的就是 1.5 s）
 PULSE_MS = 1000  # 控制台单个脉冲上限（link.MAX_PULSE_MS）
 FIRMWARE_STOP_CM = 15  # 控制台连上时给固件设的超声波急停距离（$U15#）
 SPEED_M_S = 75 * SpeedConfig().m_per_s_per_unit  # 控制台脉冲速度 75（粗测 0.17 m/s）
@@ -92,6 +100,8 @@ class Session:
         self.console: subprocess.Popen | None = None
         self.base = ""
         self.depth = None
+        self.names: list[str] = []
+        self.wall_delta = WALL_DELTA_DEFAULT
 
     # ---------- 交互 ----------
     def ask(self, prompt: str, mock):
@@ -252,12 +262,13 @@ def step_env(s: Session, d: Path) -> dict:
         res["network"] = preflight()  # 走 utun 会直接退出（SystemExit）
         route = subprocess.run(["route", "-n", "get", CAMERA], capture_output=True, text=True)
         (d / "route.txt").write_text(route.stdout)
-    t0 = time.monotonic()
-    import numpy as np
+    if DEPTH_STEPS & set(s.names):
+        t0 = time.monotonic()
+        import numpy as np
 
-    s.depth_model().estimate(np.zeros((240, 320, 3), np.uint8))  # 离线加载 + 预热
-    res["depth_model_load_s"] = round(time.monotonic() - t0, 1)
-    print(f"    深度模型离线加载 OK（{res['depth_model_load_s']} s）")
+        s.depth_model().estimate(np.zeros((240, 320, 3), np.uint8))  # 离线加载 + 预热
+        res["depth_model_load_s"] = round(time.monotonic() - t0, 1)
+        print(f"    深度模型离线加载 OK（{res['depth_model_load_s']} s）")
     return res
 
 
@@ -456,7 +467,7 @@ def step_walk(s: Session, d: Path) -> dict:
     return {"rows": rows}
 
 
-def step_cruise(s: Session, d: Path) -> dict:
+def step_station(s: Session, d: Path) -> dict:
     if not s.gate(
         "站点巡航（3×3 m，不找目标）",
         "车放在要搜的 3×3 m 区域正中，车头朝区域的一条边；区域里按真实场景摆桌椅；人站在区域外。",
@@ -518,15 +529,298 @@ def step_patrol(s: Session, d: Path) -> dict:
     return res
 
 
+# ============================== 方案 D ==============================
+def _serial_port() -> str | None:
+    import glob
+
+    ports = sorted(glob.glob("/dev/cu.wchusbserial*") + glob.glob("/dev/cu.usbserial*"))
+    return ports[0] if ports else None
+
+
+def _read_ir(ser, seconds: float) -> list[list[int]]:
+    """读 seconds 秒固件打印的 T,左,中,右,... 行，返回 [[左,中,右], ...]。"""
+    rows, buf, t_end = [], b"", time.monotonic() + seconds
+    while time.monotonic() < t_end:
+        buf += ser.read(256)
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            parts = line.decode(errors="replace").strip().split(",")
+            if len(parts) >= 4 and parts[0] == "T":
+                try:
+                    rows.append([int(x) for x in parts[1:4]])
+                except ValueError:
+                    pass
+    return rows
+
+
+def step_firmware(s: Session, d: Path) -> dict:
+    s.stop_console()
+    res: dict = {}
+    if not s.gate(
+        "烧录固件 v3（方案 D）",
+        "① 拔掉 WiFi 摄像头的串口线（不拔会上传失败）；② USB 线接电脑和 Uno；③ 车轮架空（垫个盒子）。"
+        "烧录脚本会再要你输入 yes。已经烧过 v3 就按 s 跳过烧录、直接测红外。",
+    ):
+        res["upload"] = "skipped"
+    elif s.args.mock:
+        res["upload"] = "mock"
+    else:
+        port = _serial_port()
+        if not port:
+            raise RuntimeError("没找到 USB 串口（/dev/cu.wchusbserial*）：USB 线插好了吗？")
+        env = {**os.environ, "PORT": port}
+        code = subprocess.call(
+            [str(ROOT / "scripts" / "build_firmware.sh"), "--upload"], cwd=ROOT, env=env
+        )
+        res["upload"] = "ok" if code == 0 else f"exit {code}"
+        res["port"] = port
+        if code != 0:
+            raise RuntimeError("烧录失败：看上面的输出（最常见：摄像头线没拔）")
+    # 红外对比度：车放在地毯上读一次，车头下方垫胶带再读一次
+    if not s.gate(
+        "红外对比度（车不动，经 USB 读）",
+        "车放在要贴胶带的那块地毯上（车头下方是地毯）。准备好贴虚拟墙用的胶带。",
+    ):
+        res["ir"] = "skipped"
+        return res
+    if s.args.mock:
+        floor, tape = [[220, 230, 210]] * 10, [[760, 790, 740]] * 10
+    else:
+        import serial
+
+        port = res.get("port") or _serial_port()
+        if not port:
+            raise RuntimeError("没找到 USB 串口")
+        ser = serial.Serial(port, 115200, timeout=0.2)
+        try:
+            time.sleep(2.5)  # 打开串口 Uno 会重启
+            ser.write(b"$T100#")
+            time.sleep(0.3)
+            floor = _read_ir(ser, 2.0)
+            input("    现在把胶带垫在车头下方（三个红外管正下方都压上胶带），按回车：")
+            tape = _read_ir(ser, 2.0)
+            ser.write(b"$T0#")
+        finally:
+            ser.close()
+    if not floor or not tape:
+        raise RuntimeError("没读到红外读数：固件是 v3 吗？车底装了三路巡线模块吗？")
+    f = [int(statistics.median(r[k] for r in floor)) for k in range(3)]
+    t = [int(statistics.median(r[k] for r in tape)) for k in range(3)]
+    contrast = [abs(a - b) for a, b in zip(f, t)]
+    res.update(floor=f, tape=t, contrast=contrast, samples=[len(floor), len(tape)])
+    (d / "ir_raw.json").write_text(json.dumps({"floor": floor, "tape": tape}))
+    if min(contrast) >= 120:
+        s.wall_delta = max(60, int(min(contrast) * 0.5))
+        res["verdict"] = "ok"
+        print(f"    地毯 {f} · 胶带 {t} · 对比度 {contrast} → 虚拟墙灵敏度 {s.wall_delta}")
+    else:
+        s.wall_delta = 0
+        res["verdict"] = "too_low"
+        print(
+            f"    地毯 {f} · 胶带 {t} · 对比度只有 {contrast}：分不清！换反差大的胶带（深地毯用白胶带）再测"
+        )
+    res["wall_delta"] = s.data["wall_delta"] = s.wall_delta
+    s.gate(
+        "插回摄像头",
+        "拔掉 USB，插回摄像头串口线，按小车复位键，等 RGB 白灯（WiFi 模式）、电脑重新连上小车热点。",
+    )
+    return res
+
+
+def _small(jpeg: bytes):
+    import cv2
+    import numpy as np
+
+    g = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    return cv2.resize(g, (32, 24), interpolation=cv2.INTER_AREA).astype("float32")
+
+
+def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
+    """方案 D 的电脑一侧：开固件巡航，每 0.2 s 看一眼：画面不动 1.5 s → 让固件避障；
+    seek 时看到人偶（置信度够）→ 停巡航、交给巡检对准靠近停车。画面每 0.5 s 存一张。"""
+    import urllib.request
+
+    from real_car_session import run_patrol
+
+    base = s.ensure_console()
+    (d / "frames").mkdir(parents=True, exist_ok=True)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    rc = ConsoleRobotConfig()
+    ev: list[str] = []
+    t0 = time.monotonic()
+
+    def log(msg: str) -> None:
+        ev.append(f"{time.monotonic() - t0:6.1f}s {msg}")
+        print(f"    {ev[-1]}", flush=True)
+
+    r = api(base, "/api/cruise", {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta})
+    if not r.get("ok"):
+        raise RuntimeError(f"控制台拒绝巡航：{r}")
+    log(f"cruise on (speed {CRUISE_SPEED}, wall delta {s.wall_delta})")
+    res: dict = {"found_s": None, "avoid_requests": 0, "frames": 0}
+    prev, frozen_since, last_save = None, None, -1.0
+    try:
+        while time.monotonic() - t0 < seconds:
+            time.sleep(0.2)
+            now = time.monotonic() - t0
+            st = api(base, "/api/status")
+            if st["control"]["estopped"] or not st["control"].get("cruise"):
+                log("cruise stopped by the console (estop / WiFi lost)")
+                break
+            with opener.open(base + "/api/frame.jpg", timeout=5) as f:
+                jpeg = f.read()
+            if now - last_save >= 0.5:
+                res["frames"] += 1
+                (d / "frames" / f"{res['frames']:04d}_{now:05.1f}s.jpg").write_bytes(jpeg)
+                last_save = now
+            cur = _small(jpeg)
+            fresh = (st["stream"].get("frame_age") or 9) < 0.5
+            if prev is not None and fresh and abs(cur - prev).mean() < rc.stall_change:
+                frozen_since = now if frozen_since is None else frozen_since
+                if now - frozen_since >= FROZEN_S:
+                    api(base, "/api/cruise", {"action": "avoid"})
+                    res["avoid_requests"] += 1
+                    log(f"picture frozen {now - frozen_since:.1f} s -> asked the firmware to avoid")
+                    frozen_since = None
+            else:
+                frozen_since = None
+            prev = cur
+            dets = [
+                x for x in st["detector"].get("detections", []) if x.get("conf", 0) >= rc.min_conf
+            ]
+            if seek and dets:
+                best = max(dets, key=lambda x: x["conf"])
+                res["found_s"] = round(now, 1)
+                log(f"target seen (conf {best['conf']:.2f}) -> stop cruise, patrol takes over")
+                api(base, "/api/cruise", {"action": "stop"})
+                p = run_patrol(base, max(90.0, seconds - now), until_done=True)["patrol"]
+                res["patrol"] = {k: p.get(k) for k in ("result", "message", "elapsed", "phase")}
+                log(f"patrol: {p.get('result')} - {p.get('message')}")
+                break
+    finally:
+        try:
+            api(base, "/api/cruise", {"action": "stop"})
+        except OSError:
+            s.estop()
+        res["seconds"] = round(time.monotonic() - t0, 1)
+        res["events"] = ev
+        (d / "events.txt").write_text("\n".join(ev))
+    return res
+
+
+def step_lifted(s: Session, d: Path) -> dict:
+    if not s.gate(
+        "架空试巡航（车轮离地，车不会跑）",
+        "车架空（垫盒子，四个轮子都悬空），车头前方 20 cm 内不要有东西（不然超声波会让它一直避障）。",
+    ):
+        return {"status": "skipped"}
+    base = s.ensure_console()
+    r = cruise_run(s, d / "a_forward", 3.0, seek=False)
+    fwd = s.ask("四个轮子都在往前转吗？[y/N]：", "y")
+    api(base, "/api/cruise", {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta})
+    time.sleep(1.0)
+    api(base, "/api/cruise", {"action": "avoid"})
+    time.sleep(2.5)
+    api(base, "/api/cruise", {"action": "stop"})
+    seq = s.ask("发「卡住」后：先倒转、再左右原地转、再往前？[y/N]：", "y")
+    time.sleep(0.5)
+    stopped = s.ask("现在轮子停了吗？[y/N]：", "y")
+    return {"forward": fwd, "avoid_sequence": seq, "stopped_after": stopped, "run": r}
+
+
+def step_avoid(s: Session, d: Path) -> dict:
+    rows = []
+    for k in range(1, s.args.trials_avoid + 1):
+        side = ("左", "右", "左")[(k - 1) % 3]
+        other = "右" if side == "左" else "左"
+        if not s.gate(
+            f"超声波避障 {k}/{s.args.trials_avoid}（车会前进，最多 10 s）",
+            f"车放地上，正前方 60 cm 放纸箱；纸箱{other}边再放个东西挡住，让{side}边空着。周围不要贴胶带。人站在车后。",
+        ):
+            continue
+        r = cruise_run(s, d / f"{k:02d}", 4.0 if s.args.quick else 10.0, seek=False)
+        row = {
+            "trial": k,
+            "open_side": side,
+            **{x: r[x] for x in ("seconds", "avoid_requests", "frames")},
+        }
+        row["stopped_before_box"] = s.ask("在纸箱前停下了（没撞上）？[y/N]：", "y")
+        row["went"] = s.ask("最后转向哪边走了？[左/右/没转]：", side)
+        row["bumps_seen"] = s.ask_num("车身碰到东西几次：", 0)
+        row["note"] = s.ask("看到什么随手记一句（回车跳过）：", "")
+        rows.append(row)
+    return {"rows": rows}
+
+
+def step_tape(s: Session, d: Path) -> dict:
+    rows = []
+    if s.wall_delta == 0:
+        print("    红外分不清胶带（对比度太低）：虚拟墙关着，这一步只能看到车开出去")
+    for k in range(1, s.args.trials_tape + 1):
+        angle = ("正对", "斜 45°", "斜 30°")[(k - 1) % 3]
+        if not s.gate(
+            f"虚拟墙 {k}/{s.args.trials_tape}（车会前进，最多 10 s）",
+            f"地上贴好 3×3 m 胶带框。车放框里、离一条边 60 cm，车头{angle}朝那条边。框里别放障碍物。人站在框外。",
+        ):
+            continue
+        r = cruise_run(s, d / f"{k:02d}", 4.0 if s.args.quick else 10.0, seek=False)
+        row = {"trial": k, "angle": angle, "seconds": r["seconds"], "frames": r["frames"]}
+        row["stopped_at_tape"] = s.ask("压到胶带就后退了？[y/N]：", "y")
+        row["back_inside"] = s.ask("转完是朝框里走的？[y/N]：", "y")
+        row["crossed_cm"] = s.ask_num("车头越过胶带最多几 cm（没越过输 0）：", 3)
+        row["note"] = s.ask("看到什么随手记一句（回车跳过）：", "")
+        rows.append(row)
+    return {"rows": rows, "wall_delta": s.wall_delta}
+
+
+def step_search(s: Session, d: Path) -> dict:
+    rows = []
+    spots = ("椅子后面", "桌子底下", "柜子侧面", "框的角落", "纸箱后面")
+    for k in range(1, s.args.trials_search + 1):
+        where = spots[(k - 1) % len(spots)]
+        if not s.gate(
+            f"找人偶 {k}/{s.args.trials_search}（3×3 m 胶带框里，最多 3 min）",
+            f"装膜。人偶藏在：{where}（从起点看不到）。车放框中间。人站在框外，随时准备 Ctrl+C。",
+        ):
+            continue
+        r = cruise_run(s, d / f"{k:02d}", 60.0 if s.args.quick else 180.0, seek=True)
+        p = r.get("patrol") or {}
+        row = {
+            "trial": k,
+            "hidden": where,
+            "found_s": r["found_s"],
+            "patrol": p.get("result"),
+            "seconds": r["seconds"],
+            "avoid_requests": r["avoid_requests"],
+            "frames": r["frames"],
+        }
+        mock_arrived = "y" if p.get("result") == "ARRIVED" else "n"
+        row["really_arrived"] = s.ask(
+            "车真的停在人偶前面（≤ 40 cm、对着它）？[y/N]：", mock_arrived
+        )
+        row["bumps_seen"] = s.ask_num("车身碰到东西几次：", 0)
+        row["left_area"] = s.ask("车有没有整个开出胶带框？[y/N]：", "n")
+        row["note"] = s.ask("看到什么随手记一句（回车跳过）：", "")
+        rows.append(row)
+        seen = f"看到人偶 {r['found_s']} s" if r["found_s"] else "没看到人偶"
+        print(f"    {seen} · 巡检 {p.get('result')}")
+    return {"rows": rows}
+
+
 RUNNERS = {
     "env": step_env,
+    "firmware": step_firmware,
+    "lifted": step_lifted,
+    "avoid": step_avoid,
+    "tape": step_tape,
+    "search": step_search,
     "depth": step_depth,
     "capture": step_capture,
     "motion": step_motion,
     "brake": step_brake,
     "straight": step_straight,
     "walk": step_walk,
-    "cruise": step_cruise,
+    "station": step_station,
     "mission": step_mission,
     "patrol": step_patrol,
 }
@@ -536,6 +830,23 @@ RUNNERS = {
 def verdict(name: str, r: dict) -> str:
     """按 NAVIGATION_PLAN 第 5 节写好的验收标准判一下（— = 数据不够）。"""
     rows = r.get("rows") or []
+    yes = lambda v: str(v or "").lower().startswith("y")  # noqa: E731
+    if name == "firmware" and "contrast" in r:
+        return f"{'红外分得清' if r.get('verdict') == 'ok' else '红外分不清，换胶带'}（对比度 {r['contrast']}）"
+    if name == "lifted" and "forward" in r:
+        ok = yes(r["forward"]) and yes(r["avoid_sequence"]) and yes(r["stopped_after"])
+        return "通过" if ok else "不通过"
+    if name == "avoid" and rows:
+        ok = sum(yes(x["stopped_before_box"]) and x["went"] == x["open_side"] for x in rows)
+        return f"{'通过' if ok == len(rows) else '不通过'}（{ok}/{len(rows)} 停住并转向空的一边）"
+    if name == "tape" and rows:
+        ok = sum(yes(x["stopped_at_tape"]) and yes(x["back_inside"]) for x in rows)
+        return f"{'通过' if ok == len(rows) else '不通过'}（{ok}/{len(rows)} 压线后转回框里）"
+    if name == "search" and rows:
+        hit = sum(yes(x["really_arrived"]) for x in rows)
+        bumps = sum(x.get("bumps_seen") or 0 for x in rows)
+        need = math.ceil(len(rows) * 0.7)
+        return f"{'通过' if hit >= need and bumps == 0 else '不通过'}（{hit}/{len(rows)} 真到达，碰 {bumps:g} 次）"
     if name in ("brake", "straight") and len(rows) < 2:
         return "—（至少测 2 次才看得出可重复性）"
     if name == "brake" and "gap_spread_cm" in r:
@@ -546,7 +857,7 @@ def verdict(name: str, r: dict) -> str:
         far = sum((x.get("actual_m") or 0) >= 150 for x in rows)
         bumps = sum(x.get("bumps_seen") or 0 for x in rows)
         return f"{'通过' if bumps == 0 and far >= len(rows) * 7 / 9 else '不通过'}（{far}/{len(rows)} 走出 1.5 m，碰 {bumps:g} 次）"
-    if name == "cruise" and rows:
+    if name == "station" and rows:
         x = rows[0]
         ok = not x.get("bumps_seen") and not str(x.get("looping", "")).lower().startswith("y")
         return "通过" if ok else "不通过"
@@ -602,7 +913,14 @@ def render_report(data: dict) -> str:
             L.append(
                 f"- 代码 {g.get('branch')} @ {str(g.get('commit'))[:8]}，未提交 {len(g.get('dirty_files', []))} 个文件"
             )
-            L.append(f"- 网络 {r.get('network')}；深度模型离线加载 {r.get('depth_model_load_s')} s")
+            L.append(
+                f"- 网络 {r.get('network')}"
+                + (
+                    f"；深度模型离线加载 {r['depth_model_load_s']} s"
+                    if r.get("depth_model_load_s")
+                    else ""
+                )
+            )
         elif name == "depth":
             L += table(
                 [
@@ -621,6 +939,57 @@ def render_report(data: dict) -> str:
                 L.append(
                     f"\n拟合：地平线行 v₀ = {v0:.1f}（默认 120），等效摄像头高 h = {h * 100:.1f} cm（默认 10）"
                 )
+        elif name == "firmware":
+            L.append(
+                f"- 烧录 {r.get('upload')}；红外 地毯 {r.get('floor')} · 胶带 {r.get('tape')} · 对比度 {r.get('contrast')} → 虚拟墙灵敏度 {r.get('wall_delta')}"
+            )
+        elif name == "lifted":
+            L.append(
+                f"- 轮子往前转 {r.get('forward')} · 卡住后后退+转向 {r.get('avoid_sequence')} · 停车后轮子停 {r.get('stopped_after')}"
+            )
+        elif name == "avoid":
+            L += table(
+                r.get("rows", []),
+                [
+                    "trial",
+                    "open_side",
+                    "stopped_before_box",
+                    "went",
+                    "bumps_seen",
+                    "avoid_requests",
+                    "seconds",
+                    "note",
+                ],
+            )
+        elif name == "tape":
+            L += table(
+                r.get("rows", []),
+                [
+                    "trial",
+                    "angle",
+                    "stopped_at_tape",
+                    "back_inside",
+                    "crossed_cm",
+                    "seconds",
+                    "note",
+                ],
+            )
+        elif name == "search":
+            L += table(
+                r.get("rows", []),
+                [
+                    "trial",
+                    "hidden",
+                    "found_s",
+                    "patrol",
+                    "really_arrived",
+                    "seconds",
+                    "avoid_requests",
+                    "bumps_seen",
+                    "left_area",
+                    "note",
+                ],
+            )
         elif name == "capture":
             L.append(f"- {r.get('shots')} 张，{r.get('turns')} 个朝向")
         elif name == "motion":
@@ -639,7 +1008,7 @@ def render_report(data: dict) -> str:
                 L.append(
                     f"\n速度指令 75 实测 {r['m_per_s']} m/s（代码里用 0.17）；偏航 {r['drift_deg_per_m']}°/m，{len(r['rows'])} 次散布 {r['drift_spread_deg']}°"
                 )
-        elif name in ("walk", "cruise", "mission"):
+        elif name in ("walk", "station", "mission"):
             cols = {
                 "walk": [
                     "trial",
@@ -652,7 +1021,7 @@ def render_report(data: dict) -> str:
                     "frames",
                     "note",
                 ],
-                "cruise": [
+                "station": [
                     "stations",
                     "travelled_m",
                     "covered",
@@ -693,7 +1062,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--steps", default=",".join(k for k, _, _ in STEPS), help="逗号分隔，默认全部")
+    ap.add_argument("--steps", default=DEFAULT_STEPS, help=f"逗号分隔，默认 {DEFAULT_STEPS}")
     ap.add_argument("--mock", action="store_true", help="用模拟器演练")
     ap.add_argument("--yes", action="store_true", help="不提问，用演练值（只配合 --mock 用）")
     ap.add_argument("--quick", action="store_true", help="缩短导航时长、每项只测 1 次（演练用）")
@@ -701,11 +1070,15 @@ def main() -> None:
     ap.add_argument("--trials-straight", type=int, default=3)
     ap.add_argument("--trials-walk", type=int, default=3)
     ap.add_argument("--trials-mission", type=int, default=5)
+    ap.add_argument("--trials-avoid", type=int, default=3)
+    ap.add_argument("--trials-tape", type=int, default=3)
+    ap.add_argument("--trials-search", type=int, default=5)
     a = ap.parse_args()
     if a.yes and not a.mock:
         raise SystemExit("--yes 只能配合 --mock：真车每一步都要人确认安全、输入实测值")
     if a.quick:
         a.trials_brake = a.trials_straight = a.trials_walk = a.trials_mission = 1
+        a.trials_avoid = a.trials_tape = a.trials_search = 1
     names = [x.strip() for x in a.steps.split(",") if x.strip()]
     unknown = [x for x in names if x not in RUNNERS]
     if unknown:
@@ -716,6 +1089,7 @@ def main() -> None:
     out = ROOT / "captures" / "sessions" / time.strftime("offline_%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     s = Session(out, a)
+    s.names = names
     s.save()
     print(f"记录在 {out.relative_to(ROOT)}/（每步做完就写盘）")
     try:

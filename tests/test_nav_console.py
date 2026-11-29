@@ -56,3 +56,34 @@ def test_long_forward_is_split_into_allowed_pulses(console):
     robot.forward(Step(0.3, 75, 1764))
     fwd = [m for _, m in app.ctl.log[n0:] if m.startswith("$1,")]
     assert len(fwd) >= 2, fwd
+
+
+def test_cruise_api_drives_the_mock_firmware(console):
+    """/api/cruise：start 开固件巡航（心跳）、avoid 发 $N#、stop 退出；急停后拒绝开始。"""
+    import json
+    import urllib.request
+
+    app, base = console
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def post(body):
+        req = urllib.request.Request(base + "/api/cruise", data=json.dumps(body).encode())
+        req.add_header("Content-Type", "application/json")
+        try:
+            with opener.open(req, timeout=5) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as exc:
+            return json.loads(exc.read())
+
+    assert post({"action": "start", "speed": 75, "wall": 150})["ok"]
+    time.sleep(0.6)
+    assert app.ctl.cruise_speed == 75 and app.world.cruise == 75
+    assert post({"action": "avoid"})["ok"]
+    assert post({"action": "stop"})["ok"]
+    time.sleep(0.2)
+    assert app.ctl.cruise_speed == 0 and app.world.cruise == 0
+    cmds = [m for _, m in app.ctl.log]
+    assert any(m.startswith("$M75#") for m in cmds) and any(m.startswith("$N#") for m in cmds)
+    assert any(m.startswith("$V150#") for m in cmds)
+    app.ctl.estop()
+    assert not post({"action": "start"})["ok"]

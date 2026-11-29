@@ -4,11 +4,15 @@ from search_car.protocol import (
     Light,
     Motion,
     encode_arrival,
+    encode_avoid_now,
+    encode_cruise,
     encode_estop_distance,
     encode_light,
     encode_motion,
+    encode_report,
     encode_servo,
     encode_sound,
+    encode_wall,
     encode_watchdog,
 )
 
@@ -68,3 +72,12 @@ def test_encode_signals():
     assert encode_arrival(40) == "$A40#"
     with pytest.raises(ValueError):
         encode_arrival(500)
+
+
+def test_encode_cruise_commands():
+    assert encode_cruise(75) == "$M75#" and encode_cruise(0) == "$M0#"
+    assert encode_avoid_now() == "$N#"
+    assert encode_wall(150) == "$V150#" and encode_report(100) == "$T100#"
+    for bad in (lambda: encode_cruise(256), lambda: encode_wall(-1), lambda: encode_report(6000)):
+        with pytest.raises(ValueError):
+            bad()

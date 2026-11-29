@@ -243,3 +243,17 @@ def test_walk_two_metres_avoiding_obstacles():
         bumps += sim.collisions
     assert ok >= 5, ok
     assert bumps <= 2, bumps
+
+
+def test_plan_d_cruise_with_virtual_wall_stays_in_area():
+    """方案 D（超声波避障 + 3×3 m 虚拟墙 + 画面不动就避障）：基线 20/20、中位 22 s、0 卡住、
+    车中心从不出界；只靠超声波（方案 A）基线 16/20 卡住。这里跑 8 个，断言放宽。"""
+    from search_car.nav.cruise import CruiseConfig, run_layout
+
+    area = Area("square", 3.0)
+    d = [run_layout(seed, CruiseConfig(tape=area, stall_avoid_s=1.5), area)[1] for seed in range(8)]
+    assert sum(r.found_s is not None for r in d) >= 7
+    assert all(r.stuck_s is None for r in d)
+    assert max(r.max_outside_m for r in d) < 0.2
+    a = [run_layout(seed, CruiseConfig(), area)[1] for seed in range(8)]
+    assert sum(r.stuck_s is not None for r in a) >= 4  # 只靠超声波会顶在桌腿上（所以要兜底）

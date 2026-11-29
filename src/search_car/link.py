@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import urlparse
 
-from .protocol import CONTROL_URL, Motion, encode_motion, encode_servo
+from .protocol import CONTROL_URL, Motion, encode_cruise, encode_motion, encode_servo
 
 SERVO_MIN, SERVO_MAX, SERVO_CENTER = 35, 145, 90  # 与固件限位一致，避免摄像头撞到拓展板
 MAX_PULSE_MS = 1000
@@ -94,6 +94,8 @@ class MotionController:
         self.estopped = False
         self.servo_angle = SERVO_CENTER
         self._servo_sent: int | None = SERVO_CENTER  # 固件开机默认回到 90 度
+        self.cruise_speed = 0  # 固件 v3 避障巡航（>0 = 巡航中，每 keepalive 发一次心跳）
+        self._last_cruise = -1e9
         self.last_cmd = ""
         self.last_cmd_at = 0.0
         self.log: list[tuple[float, str]] = []
@@ -111,6 +113,7 @@ class MotionController:
             motion = Motion(motion)
             if motion == Motion.STOP:
                 return self.release()
+            self.cruise_speed = 0  # 运动指令会让固件退出巡航
             if self._pulse and self._want != Motion.STOP and self.clock() < self._deadline:
                 return True  # 脉冲进行中，不被心跳改写
             self._want, self._pulse = motion, False
@@ -119,7 +122,19 @@ class MotionController:
 
     def release(self) -> bool:
         with self._lock:
+            if self.cruise_speed:
+                self.cruise_speed, self._sent = 0, None  # 巡航中：要真的发一次停车
             self._want, self._pulse = Motion.STOP, False
+            return True
+
+    def cruise(self, speed: int) -> bool:
+        """固件 v3 避障巡航：固件自己直走、避障、躲胶带；这里只按 keepalive 发心跳。"""
+        with self._lock:
+            if self.estopped:
+                return False
+            self._want, self._pulse = Motion.STOP, False
+            self._sent = Motion.STOP
+            self.cruise_speed, self._last_cruise = max(1, min(int(speed), 255)), -1e9
             return True
 
     def pulse(self, motion: Motion, ms: int) -> bool:
@@ -128,6 +143,7 @@ class MotionController:
             if self.estopped:
                 return False
             ms = max(30, min(int(ms), MAX_PULSE_MS))
+            self.cruise_speed = 0
             self._want, self._pulse, self._pulse_ms = Motion(motion), True, ms
             self._sent = None  # 即使和上一个动作相同，也要发出新的脉冲
             self._pulse_seq += 1
@@ -144,6 +160,7 @@ class MotionController:
         """急停：立即停车并锁存，必须 reset() 才能再动。"""
         with self._lock:
             self.estopped = True
+            self.cruise_speed = 0
             self._want, self._pulse = Motion.STOP, False
         self._send_stop()
 
@@ -192,6 +209,9 @@ class MotionController:
                 if now - self._last_motion_send >= self.keepalive:  # 持续运动：喂固件看门狗
                     plan.append((encode_motion(self._want), "move"))
                     self._last_motion_send = now
+            if self.cruise_speed and now - self._last_cruise >= self.keepalive:
+                plan.append((encode_cruise(self.cruise_speed), "cruise"))
+                self._last_cruise = now
             if self.servo_angle != self._servo_sent:
                 self._servo_sent = self.servo_angle
                 plan.append((encode_servo(self.servo_angle), "servo"))
@@ -229,6 +249,7 @@ class MotionController:
                 "pulse": self._pulse,
                 "sent": Motion(self._sent).name if self._sent else None,
                 "estopped": self.estopped,
+                "cruise": self.cruise_speed,
                 "servo_angle": self.servo_angle,
                 "last_cmd": self.last_cmd,
                 "last_cmd_age": (

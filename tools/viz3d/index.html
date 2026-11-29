@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>避障巡航 · 3D 仿真回放</title>
+<!-- three.js 用仓库里 docs/viewer/vendor 的那份（0.187），不联网也能用；需要从仓库根目录起本地服务 -->
+<script type="importmap">
+{ "imports": {
+  "three": "../../docs/viewer/vendor/three/build/three.module.js",
+  "three/addons/": "../../docs/viewer/vendor/three/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#e2e5ea; --ink:#1d2127; --mute:#6b7280; --accent:#1f5fbf; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font:13px/1.5 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+  #app { display:grid; grid-template-columns: minmax(0,1fr) 380px; height:100vh; }
+  #main { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; }
+  #stage { position:relative; flex:1; min-height:0; }
+  #stage canvas { display:block; width:100%; height:100%; }
+  #hud { position:absolute; left:12px; top:12px; pointer-events:none; display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { background:rgba(255,255,255,.9); border:1px solid var(--line); border-radius:999px; padding:3px 10px;
+    font-weight:600; backdrop-filter: blur(4px); }
+  .chip.found { color:#fff; background:#d62828; border-color:#d62828; }
+  .chip.stuck { color:#fff; background:#9b2226; border-color:#9b2226; }
+  .chip.timeout { color:#fff; background:#6b7280; border-color:#6b7280; }
+  #pipLabel { position:absolute; right:12px; bottom:12px; font-size:11px; color:#fff; background:rgba(0,0,0,.45);
+    padding:1px 6px; border-radius:4px; pointer-events:none; display:none; }
+  #msg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; padding:40px; }
+  #msg div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px 22px; max-width:560px; }
+  #msg code { background:#f1f3f5; padding:1px 5px; border-radius:4px; }
+
+  #bar { display:flex; align-items:center; gap:10px; padding:8px 12px; border-top:1px solid var(--line);
+    background:var(--card); flex-wrap:wrap; }
+  #bar .grp { display:flex; align-items:center; gap:4px; }
+  #bar label.mute { color:var(--mute); }
+  #time { flex:1; min-width:180px; accent-color: var(--accent); }
+  #tt { font-variant-numeric: tabular-nums; min-width:110px; text-align:right; color:var(--mute); }
+  button, select { font:inherit; padding:3px 10px; border:1px solid #c9ced6; border-radius:6px; background:#fff;
+    color:var(--ink); cursor:pointer; }
+  button:hover { border-color:#9aa3ae; }
+  button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  #play { width:76px; font-weight:600; }
+
+  #side { border-left:1px solid var(--line); background:var(--bg); display:flex; flex-direction:column;
+    min-height:0; padding:12px; gap:10px; }
+  h1 { font-size:15px; margin:0; }
+  .sub { color:var(--mute); font-size:12px; margin-top:2px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .row { display:flex; align-items:center; gap:6px; }
+  #schemes { display:grid; grid-template-columns:1fr; gap:4px; }
+  #schemes button { text-align:left; padding:5px 10px; display:flex; gap:8px; }
+  #schemes button b { width:14px; }
+  #cmp { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric: tabular-nums; }
+  #cmp th { color:var(--mute); font-weight:500; text-align:right; padding:2px 4px; }
+  #cmp td { text-align:right; padding:3px 4px; border-top:1px solid #f0f1f3; }
+  #cmp th:first-child, #cmp td:first-child { text-align:left; }
+  #cmp tr.cur td { background:#fff6d6; }
+  #cmp tbody tr { cursor:pointer; }
+  .ok { color:#1a7f37; } .bad { color:#b42318; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--mute); }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  #toggles { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; }
+  #log { position:relative; flex:1; min-height:120px; overflow:auto; background:var(--card); border:1px solid var(--line);
+    border-radius:10px; padding:4px; font-size:12px; }
+  #log .ev { display:grid; grid-template-columns:46px 92px 1fr; gap:6px; padding:3px 6px; border-radius:6px; cursor:pointer;
+    color:#9aa1aa; }
+  #log .ev.past { color:var(--ink); }
+  #log .ev.cur { background:#fff3c4; }
+  #log .ev .t { font-variant-numeric: tabular-nums; text-align:right; }
+  #log .ev .k { font-weight:600; }
+  #log .ev .m { font-family: Menlo, monospace; font-size:11px; word-break:break-word; }
+  #log .ev:not(.past) .k { color:inherit !important; }
+  .kbd { color:var(--mute); font-size:11px; }
+  @media (max-width: 900px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: 60vh 1fr; }
+    #side { border-left:none; border-top:1px solid var(--line); overflow:auto; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="main">
+    <div id="stage">
+      <div id="hud"><span class="chip" id="hudScheme">—</span><span class="chip" id="hudState">—</span><span class="chip" id="hudEvent" style="display:none"></span></div>
+      <div id="pipLabel">小地图</div>
+      <div id="msg"><div id="msgText"></div></div>
+    </div>
+    <div id="bar">
+      <button id="play" title="空格">▶ 播放</button>
+      <input type="range" id="time" min="0" max="1" step="0.01" value="0">
+      <span id="tt">0.0 / 0.0 s</span>
+      <div class="grp" id="speeds"><label class="mute">速度</label></div>
+      <div class="grp" id="cams"><label class="mute">视角</label></div>
+    </div>
+  </div>
+
+  <aside id="side">
+    <div>
+      <h1>避障巡航 · 3D 仿真回放</h1>
+      <div class="sub">办公室模拟器（<code>nav/cruise.py</code>）· 起点为中心 3×3 m 搜索范围 · <span id="gen"></span></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <label>布局</label>
+        <button id="prevSeed" title="[">◀</button><select id="seed"></select><button id="nextSeed" title="]">▶</button>
+        <span class="kbd" style="margin-left:auto">载入 JSON <input type="file" id="file" accept=".json" style="width:84px"></span>
+      </div>
+      <div id="schemes"></div>
+    </div>
+    <div class="card">
+      <table id="cmp">
+        <thead><tr><th>方案</th><th>结果</th><th>用时</th><th>撞</th><th>胶带</th><th>出界</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="legend">
+        <span><i style="background:#9aa1a9"></i>桌腿</span><span><i style="background:#e07b2a"></i>办公椅</span>
+        <span><i style="background:#eef0f2;border:1px solid #bbb"></i>活动柜</span><span><i style="background:#151515"></i>电线 / 胶带</span>
+        <span><i style="background:#d62828"></i>人偶</span><span><i style="background:#1f5fbf"></i>轨迹</span>
+        <span><i style="background:#2bb673"></i>超声波 ±15°（深色 20 cm）</span><span><i style="background:#8a5cf6"></i>摄像头 61° / 1.5 m</span>
+      </div>
+      <div id="toggles" style="margin-top:8px">
+        <label><input type="checkbox" id="tgSensors" checked> 传感器范围</label>
+        <label><input type="checkbox" id="tgGhost" checked> 全程轨迹（淡）</label>
+        <label><input type="checkbox" id="tgPins" checked> 事件标记</label>
+        <label><input type="checkbox" id="tgDesks" checked> 桌面</label>
+        <label><input type="checkbox" id="tgGlb"> 真车模型（13 MB）</label>
+      </div>
+    </div>
+    <div class="row"><b>事件</b><span class="kbd" style="margin-left:auto">点击跳转 · 空格 播放 · ←/→ ±1 s · 1/2/3 视角</span></div>
+    <div id="log"></div>
+  </aside>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

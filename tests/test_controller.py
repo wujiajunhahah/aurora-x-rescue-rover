@@ -266,3 +266,29 @@ def test_calibration_finds_offset_servo_center():
     assert found is not None and abs(found - 65) <= 4, app.calib
     assert app.patrol_cfg.servo_center == found  # 立即生效，扫描视点也跟着重排
     assert found in app.patrol_cfg.viewpoints
+
+
+def test_cruise_sends_heartbeat_and_any_motion_or_release_ends_it(rig):
+    """固件 v3 避障巡航：每 keepalive 发一次 $M75# 心跳；停车 / 运动 / 急停都退出巡航。"""
+    ctl, link, clock = rig
+    assert ctl.cruise(75)
+    ctl.step()
+    clock.advance(0.1)
+    ctl.step()
+    assert link.sent.count("$M75#") == 1  # 0.1 s < keepalive，不重发
+    clock.advance(0.2)
+    ctl.step()
+    assert link.sent.count("$M75#") == 2
+    ctl.release()
+    ctl.step()
+    assert ctl.cruise_speed == 0 and link.sent[-1] == "$7,0,0,0#"  # 真的发了停车
+    n = len(link.sent)
+    clock.advance(1.0)
+    ctl.step()
+    assert "$M75#" not in link.sent[n:]  # 停了就不再发心跳（固件 0.6 s 后自己也会停）
+    ctl.cruise(75)
+    ctl.pulse(Motion.ROTATE_LEFT, 200)
+    assert ctl.cruise_speed == 0  # 巡检接管（脉冲）= 退出巡航
+    ctl.cruise(75)
+    ctl.estop()
+    assert ctl.cruise_speed == 0 and not ctl.cruise(75)  # 急停锁存时不能开巡航
