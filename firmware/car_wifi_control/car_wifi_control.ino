@@ -109,9 +109,21 @@ unsigned int uLastHz = 0;
 bool bMuted = true;              // 默认静音：只亮灯不响，控制台里可以打开声音（$S1#）
 // v3：音量 1~10（$S<n>#），按方波占空比调：1 = 1%（最小），10 = 50%（原来的满音量）
 uint8_t uVolume = 1;
+// 外接喇叭（并在板载蜂鸣器两脚上，共用 Q1 三极管，docs/HARDWARE_PROTOCOL.md §1）：
+// 1 = 装了喇叭：占空比上限 20%（喇叭只有 4~8 Ω，峰值电流大，占空比越大平均电流越大），警笛换成喇叭好听的低音
+// 0 = 只有板载蜂鸣器（原来的表和频率）
+#define SPEAKER_INSTALLED 0  // 2026-11-30 用户决定先不装喇叭
+#if SPEAKER_INSTALLED
+const uint8_t VOLUME_DUTY[11] = {0, 1, 2, 3, 4, 6, 8, 10, 13, 16, 20};
+#define SIREN_LOW_HZ 650          // 救护车两音警笛（喇叭在 0.5~2 kHz 响而不刺耳）
+#define SIREN_HIGH_HZ 950
+#define FOUND_HZ 1200
+#else
 const uint8_t VOLUME_DUTY[11] = {0, 1, 2, 4, 7, 10, 15, 20, 30, 40, 50};
 #define SIREN_LOW_HZ 900          // 两音警笛的高低音；小蜂鸣器在 1~3 kHz 更响
 #define SIREN_HIGH_HZ 1300
+#define FOUND_HZ 1800
+#endif
 unsigned int uPreServoAngle = 0;
 
 // 定义数据，如数组，标志位等 Define data such as arrays, flag bits, etc
@@ -791,7 +803,7 @@ void updateLights() {
       bool on = t < 1200 ? (t / 125) % 2 == 0 : true;
       color = on ? RGB.Color(255, 150, 0) : 0;
       logo = on ? 4095 : 0;
-      hz = (t < 90 || (t >= 180 && t < 270)) ? 1800 : 0;
+      hz = (t < 90 || (t >= 180 && t < 270)) ? FOUND_HZ : 0;
       break;
     }
     case L_APPROACH: {  // 青色 4 Hz 闪，Logo 反相闪：正在靠近（比常亮显眼）
