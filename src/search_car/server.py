@@ -7,7 +7,14 @@
 本服务都会在 ttl 内发停车指令（官方固件自己没有超时停车）。
 """
 
+# ruff: noqa: E402  先设 YOLO_OFFLINE 再导入（app → vision → ultralytics）
 from __future__ import annotations
+
+import os
+
+# ultralytics 一 import 就解析两个 DNS 域名查在不在线（utils.ONLINE）。小车热点没外网、DNS 不回，
+# 每个要等到超时：2026-11-30 真车上检测器加载从 2 s 变成 63 s。权重都在本机，控制台永远不需要联网。
+os.environ.setdefault("YOLO_OFFLINE", "1")
 
 import argparse
 import json

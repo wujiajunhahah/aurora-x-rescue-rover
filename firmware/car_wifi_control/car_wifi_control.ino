@@ -725,7 +725,9 @@ void WiFi_Control() {
       bArrived = true;
       ulPulseUntil = 0;
       setLightPattern(L_ARRIVED);
-    } else if (fDist > 0 && fDist < uEstopCm) {
+    } else if (fDist > 0 && fDist < (uArriveCm ? min(uEstopCm, uArriveCm) : uEstopCm)) {
+      // v3：到达闸门开着（靠近目标）时，急停距离让位给到达距离：$A10# 才能真的停在 10 cm，
+      // 不会先被 15 cm 急停拦下。闸门关着时照常 15 cm 急停。
       bForwardBlocked = true;
       ulPulseUntil = 0;
     }
