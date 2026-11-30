@@ -1,6 +1,6 @@
 # 新人接手指南
 
-核对日期为2026-11-27。从本页进入可以找到项目背景、可运行入口、实验依据和组员制作素材。当前分支为`cv`，包含已合入`dev`的真车集成代码。整体进展以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。
+团队日常开发使用 `dev` 集成分支。本页于 2026-11-30 核对，最新实车进展见[项目状态](PROJECT_STATUS.md)，第三轮人偶检测结果、权重和数据集见[实验报告](reports/mannequin-v3-20261130/README.md)。
 
 ## 先认识项目
 
@@ -23,7 +23,7 @@
 在有外网时安装Python 3.10+、Git并克隆仓库，私有仓库需要组员访问权限。
 
 ```bash
-git clone --branch cv https://github.com/wujiajunhahah/low-visibility-search-car.git
+git clone --branch dev https://github.com/wujiajunhahah/low-visibility-search-car.git
 cd low-visibility-search-car
 ./scripts/setup.sh
 .venv/bin/pytest -q

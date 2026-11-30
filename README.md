@@ -36,7 +36,7 @@
 先在有外网时安装依赖。下面使用 macOS/Linux 的路径，Windows方法见新人指南。
 
 ```bash
-git clone --branch cv https://github.com/wujiajunhahah/low-visibility-search-car.git
+git clone --branch dev https://github.com/wujiajunhahah/low-visibility-search-car.git
 cd low-visibility-search-car
 ./scripts/setup.sh
 .venv/bin/pytest -q
