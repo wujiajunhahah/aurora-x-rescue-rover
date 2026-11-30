@@ -157,9 +157,19 @@ def main() -> None:
         trials = summary["steps"]["search"] = []
         for k, where in enumerate(PLACEMENTS[: args.trials], 1):
             confirm(f"找 {args.target} {k}/{args.trials}：目标放在{where}，车四周留 50 cm")
-            st = run_patrol(base, 180, until_done=True)
+            # 每次搜索都自动录像（captures/recordings/，视频不入库）；Ctrl+C 也会停录
+            video = api(base, "/api/record", {"on": True}).get("file")
+            print(f"  recording {video}")
+            try:
+                st = run_patrol(base, 180, until_done=True)
+            finally:
+                try:
+                    api(base, "/api/record", {"on": False})
+                except OSError:
+                    pass
             p = st["patrol"]
             row = {"placement": where, "result": p["result"], "message": p["message"]}
+            row["video"] = video
             row["elapsed"] = p["elapsed"]
             print(f"  result: {p['result']} after {p['elapsed']} s — {p['message']}")
             if ASK:
