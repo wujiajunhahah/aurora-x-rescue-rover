@@ -33,7 +33,7 @@ server.py：网页控制台（web/）、运行记录 captures/runs/、标定；�
 | 导航 · 站点式（搁置） | `nav/`（types、depth、local、speed、odometry、memory、grid、station、mission、console_robot） | 深度感知 → 选方向、限速、推算、覆盖、选站 | 搁置（D-026~D-031） |
 | 大模型驱动 | `agent/` | MCP 技能 → 控制台 HTTP | 另一工作线（D-019） |
 
-新增模块前，先在 `docs/PROJECT_STATUS.md` 的表里占位并标注负责人，避免重复开发。
+独立视觉工具用于实验对照，整车由控制台和巡检模块集成。模型选择、增强函数、尺度还原及靠近参数入口为`config/targets.json`，详见 [VISION_INTERFACE.md](VISION_INTERFACE.md)。
 
 ## 3. 巡检状态机（`patrol/`，详见 docs/PATROL.md）
 
@@ -79,4 +79,4 @@ scripts/                   环境与固件构建脚本
 - `tools/check_person_videos.py`提供本地录像检测、结果导出和循环对照，固定预设名称为`mannequin-114`。
 - `tools/tune_enhancement.py`提供人工CLAHE、锐化及可选维纳去模糊试验，保存逐帧参数、检测框和操作记录。
 
-以上工具构成当前视觉实验路径，连续帧确认和车辆控制状态机仍需后续接入。参数、实验指标与适用范围见 [VISION_EXPERIMENTS.md](VISION_EXPERIMENTS.md)，整体进度见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
+以上工具构成独立视觉实验路径。固定增强已由目标mannequin-cv接入整车巡检，已有装膜真车运行记录，后续继续验证连续性和停车。参数、实验指标与适用范围见 [VISION_EXPERIMENTS.md](VISION_EXPERIMENTS.md)，整体进度见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。

@@ -192,6 +192,20 @@ iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radiu
     </table>
   </div>
 
+  <h3>人偶检测模型的三轮离线比较</h3>
+  <p class="muted">同一批 86 张历史留出图，置信度 0.25，IoU ≥ 0.50。下表记录视觉权重的变化，实车搜索与停车版本见上表。</p>
+  <div class="card" style="overflow-x:auto">
+    <table class="ver">
+      <thead><tr><th>模型</th><th>训练图</th><th>命中图</th><th>未匹配框</th></tr></thead>
+      <tbody>
+        <tr><td>原版 YOLO26n（现行巡检）</td><td>通用预训练</td><td>28/86</td><td>2</td></tr>
+        <tr><td>第一轮</td><td>108</td><td>14/86</td><td>3</td></tr>
+        <tr><td>第二轮</td><td>367</td><td>36/86</td><td>1</td></tr>
+        <tr><td>第三轮（视觉预览候选）</td><td>1,020</td><td>78/86</td><td>5</td></tr>
+      </tbody>
+    </table>
+  </div>
+
   <!-- ⑤ -->
   <h2 id="errors">⑤ 误差与教训</h2>
   <p class="muted">第一版的假设：舵机在侧边看到目标 → 车身<b>一次转准</b> → 确认方向后<b>直接往前走</b>。下面三段动画说明为什么在真车上不行，以及现在怎么做。</p>
@@ -304,6 +318,11 @@ const KPIS = [
 ];
 const VIDEO = "../../captures/recordings/mp4/";   // 线上版发布时改成 videos/
 const EVENTS = [
+  { date: "2026-11-27", kind: "decision", title: "cv完整交接核对：同步团队进展与新人阅读入口",
+    points: ["核对GitHub：视觉提交6ec34be及PR #5已合入dev，cv快进同步团队集成602367f",
+             "补齐新人指南、固定参数数值证据、媒体入口、通俗讲解和镜头安排；纠正首页、架构、状态表的过时描述；当前检出缺10段视频且发布脚本第30行变量展开失败，本次线上更新待补",
+             "保留114为40/40、126为9/41与装膜真车8轮3轮到达的各自条件；D-025修改后仍待实车复测"],
+    refs: "README.md · docs/GETTING_STARTED.md · docs/PROJECT_STATUS.md · docs/DATA.md · docs/reports/" },
   { date: "2026-11-02", kind: "start", title: "建仓：确认平台、协议和分工",
     points: ["实物是 Yahboom Roboduino V2，不是技术文档里的 Zeus Car（D-001）",
              "从官方 APP 和固件源码核对出视频地址、WebSocket 控制和 7 条运动指令",
@@ -576,6 +595,71 @@ const EVENTS = [
              "网络（每秒记录复现，见下图）：FlClash 全程开着，连着小车热点时流量照常走 en0、不受影响；14:38:23 热点断开，8 s 后电脑自动连回别的 WiFi，发往小车的流量才走 utun4 被截获。真正的原因是电脑离开小车热点（热点没外网，macOS 会自己换网）",
              "摄像头同时只给一个连接发画面：残留的控制台（run_console.sh、上次没退干净的）占着，新脚本就一直「没画面」"],
     refs: "docs/history/media/run_20261130_demo.png · captures/field/20261130_143652/net.txt · captures/sessions/offline_20261130_143652/" },
+  { date: "2026-11-30", kind: "fix", title: "合并视觉线第三轮人偶实验（郭振轩）",
+    points: ["合入 vision/mannequin-v3-evidence-20261130：第三轮人偶模型留出图 78/86（第二轮 36/86），AP50 0.951；接手指南、实验报告、数值证据",
+             "两条线的决策编号撞了（都用了 D-026~D-030）：导航线保留，视觉线改成 D-035~D-039，引用一并改",
+             "本页时间线改成按日期排序（两条线各自往后追加，合并后顺序会乱）",
+             "第三轮权重 mannequin-yolo26n-v3-best.pt 在 GitHub Release 上、不在仓库里；mannequin-cv 现在还是通用 yolo26n.pt，没换"],
+    refs: "docs/reports/mannequin-v3-20261130/README.md · docs/DECISIONS.md D-035~D-039" },
+  { date: "2026-11-27", kind: "milestone", title: "六段贴膜新录像完成首轮人偶标注",
+    points: ["六段 AVI 实际解码 937 帧（320×240、文件帧率 7），按时间间隔与片内画面差异保留 212 张候选。",
+             "逐张对照原画、增强图、前后帧与叠框图。正式集含 138 张、140 个人偶框，训练 75、验证 17、测试 46 张。同一段录像固定在一个集合。",
+             "拍摄者确认 162843 有两个木人偶。第 20 和 24 帧各标两个框；互遮、拖影、反光等难判的 74 张留给人工。尚缺明确无人偶的空场，微调及实车验证待做。"],
+    refs: "本机桌面「人偶数据集_2026-11-27」：工作记录.html、记录/selection.csv、记录/frames.json、记录/boxes.csv" },
+  { date: "2026-11-27", kind: "milestone", title: "训练集补标 33 张，含三张双人偶画面",
+    points: ["移除首轮 74 张疑难图及人工队列，只保留原片、帧号与剔除原因。",
+             "另看 85 张新候选，逐一核对木人偶边界后保留 33 张、36 个框。162339 与 162452 各新增 13 张，162843 新增 7 张。",
+             "最终 171 张、176 个框，训练 108 张、验证 17 张、测试 46 张。六段回放及全部源帧索引齐全，桌面离线 HTML 可筛选本轮新增。"],
+    refs: "桌面「人偶数据集_2026-11-27」工作记录.html、记录/第二轮新增.csv、记录/校验结果.json · D-035" },
+  { date: "2026-11-27", kind: "milestone", title: "木人偶微调入口通过两轮计时试跑",
+    points: ["用项目预训练 YOLO26n 初始化，读取 108 张训练图和 17 张验证图，无损坏；测试片段留作正式评估。",
+             "Apple M5 CPU，输入尺寸参数 320、batch 8。两轮进程内共 23.22 秒，含初始化的首轮 15.37 秒、第二轮 7.70 秒。",
+             "正式入口设最多 30 轮并保留验证结果与最优权重。正式训练及离线对照待开展。"],
+    refs: "本机 runs/mannequin-preflight/bench.log、datasets/mannequin-pilot/WORK_LOG.md" },
+  { date: "2026-11-27", kind: "milestone", title: "首轮木人偶专用权重已生成",
+    points: ["Apple M5 CPU，108 张训练图、17 张验证图。第 1 轮定位综合指标最高，之后 10 轮无提升，第 11 轮正常提前停止，累计训练约 60 秒。",
+             "第 1 轮 best.pt 重新评估 17 张验证图，P 0.728、R 0.631、mAP50 0.749、mAP50-95 0.358。",
+             "保留逐轮数据、曲线和验证叠框图，待在固定 46 张测试图上与原预训练模型对照。"],
+    refs: "本机 runs/mannequin-pilot/weights/best.pt、results.csv、results.png、args.yaml" },
+  { date: "2026-11-27", kind: "milestone", title: "将现场截图和首轮训练证据归档进离线工作记录",
+    points: ["归档 17 张现场截图原件，包含最初的实时增强画面、滑条试验、第 36 帧地面误框和第 11 轮提前停止的终端截图。",
+             "追加逐轮数据、训练参数、曲线、验证参考与预测叠框，以及早期 114/126 对照回放。截屏索引保存原文件名和哈希。"],
+    refs: "本机桌面「人偶数据集_2026-11-27」工作记录.html · 过程素材.zip" },
+  { date: "2026-11-27", kind: "milestone", title: "首次微调在留出录像上做同帧对照",
+    points: ["162114 的 46 张标注图，两路使用相同增强，imgsz 320、CPU、阈值 0.25、IoU 至少 0.50。原版命中 9 张、微调版 10 张，未匹配框分别 2、3 个。",
+             "仅微调命中 7 张，只有原版命中 6 张。AP50 从 0.5911 到 0.6587，AP50–95 从 0.2823 到 0.2123。",
+             "295 帧视频的最长连续出框为 30 与 7 帧，无标注帧只展示预测。现用模型保留，空场和实车待测。"],
+    refs: "本机 runs/mannequin-test-20261127 · 桌面离线工作记录 · D-036" },
+  { date: "2026-11-27", kind: "milestone", title: "低分候选与目标尺度差异解释首轮微调漏检",
+    points: ["训练、验证和留出测试的原图人偶框高中位数为 211、105、167.5 像素。113 个训练框里 85 个贴边。",
+             "微调版的 36 张漏检中有 35 张存在 IoU 至少 0.50 的低分候选。低分候选中位数 0.174，原测试阈值不变。"],
+    refs: "本机 runs/mannequin-test-20261127/diagnostics · 桌面离线工作记录" },
+  { date: "2026-11-27", kind: "decision", title: "归档视觉失败过程，设计第二轮采集",
+    points: ["桌面离线页串联七阶段失败和调整，保留初期误框截图、维纳逐帧、跨片复测、八轮整车历史摘要与微调留出对照。",
+             "下一轮计划补远处完整入画、斜侧靠近及空场。按完整拍摄场次划分训练、验证和新验收，实车前评价首次正确确认及空场误触发。"],
+    refs: "桌面离线工作记录 · 失败证据 · 下一轮采集与验证计划" },
+  { date: "2026-11-27", kind: "milestone", title: "补拍远处和多姿态人偶，整理第二次训练数据",
+    points: ["16 段新片共 1,267 帧。密集抽取并复核可见人偶，收录 403 张正样本和 6 张确认空场。逐帧取舍表保留裁切、重影和近重复的排除理由。",
+             "与第一版合并共 580 张，训练 367、验证 127、测试 86。训练集中框高低于 150 像素的标注从 5 个增至 115 个。按背景分组，89,093 对跨集合缩略图均通过近似度检查。",
+             "解压训练包后用 YOLO 数据加载器验证通过。桌面 HTML 可看每张原图与增强图的标注对照，也可下载 AVI、MP4、标签及训练包。空场仅覆盖训练集的单一背景，第二次训练与现场验收待做。"],
+    refs: "本机桌面「人偶数据集2.0_2026-11-27」工作记录.html · 记录2.0/核验报告.json · D-037" },
+  { date: "2026-11-27", kind: "milestone", title: "第二次微调提高了留出图检出率，不同距离仍有退步",
+    points: ["从 YOLO26n 原始权重训练，使用 367 张训练图、127 张验证图，固定实车增强输入。第 2 轮权重最优，第 12 轮触发早停，全程约 4 分钟。",
+             "用同一置信度 0.25 和 IoU ≥ 0.50 比对 86 张留出图，原版、首轮、第二轮命中 28、14、36 张。换成实际扫描所需的 0.45，三者命中 20、0、21 张。",
+             "175326 的前 10 帧，第二轮连续正确框住 10 帧；162114 的前 10 帧仍全部漏掉。回看旧静止视频，第二轮 114 为 0/40，126 为 40/41。单一空场片段出现两个弱误框。实车下次先只看摄像头预览。"],
+    refs: "桌面数据集 2.0 离线报告及四段三模型视频 · runs/mannequin-v2-eval-20261127 · D-038" },
+  { date: "2026-11-27", kind: "milestone", title: "降低扫描分数门槛后，多找回 15 张人偶",
+    points: ["第二轮权重在同一批 86 张图上以 0.45 和 0.25 分别推理，正确框住 21 和 36 张。新增的未匹配框出现在 175326 第 80 帧，IoU 0.492。",
+             "框高小于 150 像素的 33 张命中 8→15 张；独立空场的 177 帧误报从 0 增至 2 帧，两帧不连续。实车仍须另测搜索和确认。"],
+    refs: "桌面数据集 2.0 · 第二次训练结果.html · 扫描门槛逐帧对照.csv" },
+  { date: "2026-11-30", kind: "milestone", title: "第三轮数据补齐近景触边人偶，整段录像只进训练",
+    points: ["133222 全片解码 1,776 帧，复核 932 张候选，入选 587 张正样本和 66 张空场。新增框中 230 个触边，但只有 8 个框高不足 150 像素。",
+             "训练集增至 1,020 张，原来的验证 127 张和测试 86 张保持相同。沿用第二轮的初始权重、增强与训练设置，第 4 轮验证最优，第 14 轮早停。"],
+    refs: "录像 133222 · 全片取舍表及训练记录 · D-039" },
+  { date: "2026-11-30", kind: "milestone", title: "第三轮找回 42 张历史漏检，新录像空场误报增加",
+    points: ["在相同 86 张留出图上，置信度 0.25、IoU ≥ 0.50，第二轮与第三轮正确数为 36 和 78，未匹配框为 1 和 5。触边命中由 3/23 增至 20/23，小框由 15/33 增至 30/33。",
+             "旧简单空场误报从 2/177 降至 0/177。新录像的 66 张训练空场从 1 张增至 5 张误报，第三轮其中 3 张达到 0.45。下一次单独评估新场地视觉预览，巡检继续使用原版模型。"],
+    refs: 'D-039 · <a href="https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v3-20261130">下载实验报告与材料</a>' },
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
@@ -646,7 +730,8 @@ const fig = m => m.video
   : `<figure><img src="${m.img}" alt="${m.cap}" loading="lazy"><figcaption>${m.cap}</figcaption></figure>`;
 document.getElementById("updated").textContent = UPDATED;
 document.getElementById("kpis").innerHTML = KPIS.map(k => `<div class="kpi"><div class="v">${k[0]}</div><div class="l">${k[1]}</div></div>`).join("");
-document.getElementById("events").innerHTML = EVENTS.map(e => {
+// 两条工作线各自往后追加，合并后按日期稳定排序（同一天保持原顺序）
+document.getElementById("events").innerHTML = [...EVENTS].sort((a, b) => a.date.slice(0, 10).localeCompare(b.date.slice(0, 10))).map(e => {
   const [label, color] = KIND[e.kind];
   return `<div class="ev ${e.kind}"><div><div class="date">${e.date}</div><span class="tag kind" style="color:${color}">${label}</span></div>
     <div><h3>${e.title}</h3><ul>${e.points.map(p => `<li>${p}</li>`).join("")}</ul>

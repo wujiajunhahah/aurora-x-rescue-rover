@@ -39,8 +39,8 @@ arduino-cli core install arduino:avr
    预览默认同时校正上下和左右方向（将画面旋转 180°）。摄像头原始方向已正确时，加 `--no-flip`。预览窗口中按 Q 或 Esc 退出。
    默认连接视频后会向摄像头水平舵机发送一次 90° 回中指令，随后只显示画面。云台没有角度回传，请对照车头确认；需要保留当前角度时加 `--no-center`。直行和停车可在手机 YahboomCam 的方向控制区操作。
    要测试人偶，使用 `.venv/bin/python tools/preview_camera.py --person` 加载本地 YOLO26n 权重。让人偶全身入镜，操作人员退出画面，观察标为 `person` 的框是否落在人偶上。左上角显示当前帧的检测数量。
-   装上模糊膜后，使用 `.venv/bin/python tools/preview_camera.py --compare`。左侧 Raw 和右侧 Enhanced 来自同一帧，两侧分别检测。终端每 30 帧分别统计出现 person 框的帧数。固定车和人偶，核对框的位置和稳定性，再移走人偶观察空场误检。
-   采集装膜原片时运行 `.venv/bin/python tools/preview_camera.py --record`。终端打印录像路径后即可用遥控器直行，在地面预先量好的 20 cm 处手动停车，再按预览窗口的 Q 结束录像。文件保存在 `captures/raw-*.avi`，只做方向校正，以 FFV1 无损编码保存，按固定 6.6 fps 回放。
+   早期CLAHE与锐化对照使用 `.venv/bin/python tools/preview_camera.py --compare`。固定mannequin-114参数的实时对照使用第5节入口。左侧 Raw 和右侧 Enhanced 来自同一帧，两侧分别检测。终端每 30 帧分别统计出现 person 框的帧数。固定车和人偶，核对框的位置和稳定性，再移走人偶观察空场误检。
+   采集装膜原片时运行 `.venv/bin/python tools/preview_camera.py --record`。终端打印录像路径后即可用手机YahboomCam操控直行，在地面预先量好的 20 cm 处手动停车，再按预览窗口的 Q 结束录像。文件保存在 `captures/raw-*.avi`，只做方向校正，以 FFV1 无损编码保存，按固定 6.6 fps 回放。
 4. 车轮架空，运行探测脚本（会让小车短促动一下，手放电源开关上）：
    ```bash
    .venv/bin/python tools/probe_car.py --move      # 不加 --move 只测视频和停车指令
