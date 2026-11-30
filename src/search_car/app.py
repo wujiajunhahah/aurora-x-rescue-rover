@@ -78,7 +78,8 @@ class App:
         camera_ip: str,
         mock: bool,
         detector: str = "auto",
-        sound: bool = False,
+        sound: bool = True,
+        volume: int = 10,
         target: str = "person",
         drive: bool = True,
         flip: str = "none",
@@ -97,8 +98,8 @@ class App:
             self.link = WsLink(f"ws://{camera_ip}:2080/ws")
             self.reader = MjpegReader(f"http://{camera_ip}:81/stream", self.hub, flip)
         # 固件 v2 的看门狗与超声波急停；官方固件会忽略这两条
-        self.muted = not sound  # 默认静音，启动时加 --sound 才响
-        self.volume = 1  # 1~10，网页上的滑块调（固件 v3）
+        self.muted = not sound  # 默认开声音（--mute 静音）
+        self.volume = max(1, min(10, volume))  # 1~10，默认最大；网页滑块可调（固件 v3）
         self.ctl = MotionController(self.link, firmware_config=self._firmware_config())
         self.recorder = Recorder(self.hub, CAPTURES / "recordings")
         self.target = target

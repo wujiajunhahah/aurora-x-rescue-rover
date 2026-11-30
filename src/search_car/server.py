@@ -240,7 +240,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="手机/电脑控制台后端")
     ap.add_argument("--mock", action="store_true", help="用模拟器，不连真实小车")
     ap.add_argument("--camera-ip", default=CAMERA_IP)
-    ap.add_argument("--sound", action="store_true", help="打开蜂鸣器声音（默认静音，只亮灯）")
+    ap.add_argument("--mute", action="store_true", help="静音（只亮灯）；默认开声音、最大音量")
+    ap.add_argument("--sound", action="store_true", help="旧参数，现在默认就开声音")
+    ap.add_argument("--volume", type=int, default=10, help="音量 1~10（默认 10 = 最大）")
     ap.add_argument(
         "--target",
         choices=sorted(load_targets()),
@@ -277,7 +279,8 @@ def main() -> None:
         args.camera_ip,
         args.mock,
         args.detector,
-        sound=args.sound,
+        sound=not args.mute,
+        volume=args.volume,
         target=args.target,
         drive=not args.no_drive,
         flip=args.flip,
