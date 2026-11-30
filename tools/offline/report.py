@@ -185,7 +185,9 @@ def render_report(data: dict) -> str:
                     "really_arrived",
                     "seconds",
                     "avoid_requests",
+                    "leg_turns",
                     "bumps_seen",
+                    "video",
                     "note",
                 ],
             )

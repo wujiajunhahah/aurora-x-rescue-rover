@@ -199,11 +199,16 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
         ev.append(f"{time.monotonic() - t0:6.1f}s {msg}")
         print(f"    {ev[-1]}", flush=True)
 
+    video = None
+    if seek:  # 找人偶的每一轮都自动录像（captures/recordings/，视频不入库）
+        video = api(base, "/api/record", {"on": True}).get("file")
     r = api(base, "/api/cruise", {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta})
     if not r.get("ok"):
         raise RuntimeError(f"控制台拒绝巡航：{r}")
+    if video:
+        log(f"recording {video}")
     log(f"cruise on (speed {CRUISE_SPEED}, wall delta {s.wall_delta})")
-    res: dict = {"found_s": None, "avoid_requests": 0, "frames": 0, "leg_turns": 0}
+    res: dict = {"found_s": None, "avoid_requests": 0, "frames": 0, "leg_turns": 0, "video": video}
     prev, frozen_since, last_save = None, None, -1.0
     leg_s = (getattr(s.args, "leg", 0) or 0) / FORWARD_MPS  # 0 = 不掉头
     leg_start, turn_dir = time.monotonic(), 1
@@ -266,6 +271,11 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
             api(base, "/api/cruise", {"action": "stop"})
         except OSError:
             s.estop()
+        if video:
+            try:
+                api(base, "/api/record", {"on": False})
+            except OSError:
+                pass
         res["seconds"] = round(time.monotonic() - t0, 1)
         res["events"] = ev
         (d / "events.txt").write_text("\n".join(ev))
@@ -395,6 +405,8 @@ def step_demo(s: Session, d: Path) -> dict:
             "seconds": r["seconds"],
             "avoid_requests": r["avoid_requests"],
             "frames": r["frames"],
+            "leg_turns": r.get("leg_turns", 0),
+            "video": r.get("video"),
         }
         row["really_arrived"] = s.ask(
             "车真的停在人偶前面？[y/N]：", "y" if p.get("result") == "ARRIVED" else "n"
