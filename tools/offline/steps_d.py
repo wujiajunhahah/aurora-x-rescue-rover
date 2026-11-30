@@ -17,7 +17,7 @@ from pathlib import Path
 from search_car.console_client import ROOT, api, frame_jpeg
 from search_car.nav.console_robot import ConsoleRobotConfig
 
-from .catalog import CRUISE_SPEED, FROZEN_S
+from .catalog import CRUISE_SPEED, FORWARD_MPS, FROZEN_S, LEG_TURN_DEG, TARGET
 from .session import Quit, Session
 
 
@@ -160,9 +160,34 @@ def _patrol_until_lost(base: str, seconds: float, log) -> dict:
     return p
 
 
+def _leg_turn(s: Session, base: str, direction: int) -> int:
+    """一段直线走完：停巡航，原地转 LEG_TURN_DEG（direction +1 右 / -1 左），再接着巡航。返回脉冲毫秒。"""
+    from search_car.settings import load_patrol_config
+
+    rate = load_patrol_config(TARGET).rotate_deg_per_s  # 真车标定的转速（config/patrol.json）
+    api(base, "/api/cruise", {"action": "stop"})
+    time.sleep(0.4)
+    total = round(LEG_TURN_DEG / rate * 1000)
+    motion = "rotate_right" if direction > 0 else "rotate_left"
+    for ms in _chunks(total, 900):  # 控制台单个脉冲最多 1000 ms
+        api(base, "/api/pulse", {"motion": motion, "ms": ms})
+        time.sleep(ms / 1000 + 0.15)
+    time.sleep(0.4)
+    api(base, "/api/cruise", {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta})
+    return total
+
+
+def _chunks(total_ms: int, most: int) -> list[int]:
+    """把 total_ms 拆成每段不超过 most 的整数毫秒，和等于 total_ms（≤ 0 → 空）。
+    （原来用浮点余数循环：633.8 ms 发完 633 剩 0.8，int 成 0 就死循环。）"""
+    n = -(-max(total_ms, 0) // most)
+    return [total_ms // n + (1 if i < total_ms % n else 0) for i in range(n)] if n else []
+
+
 def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
     """方案 D 的电脑一侧：开固件巡航，每 0.2 s 看一眼：画面不动 1.5 s → 让固件避障；
-    seek 时看到人偶（置信度够）→ 停巡航、交给巡检对准靠近停车。画面每 0.5 s 存一张。"""
+    seek 时看到人偶（置信度够）→ 停巡航、交给巡检对准靠近停车。画面每 0.5 s 存一张。
+    --leg L（米）：直线巡航约 L 米就掉头再偏 45°、左右交替（按时间推算，固件自己避障的转向电脑看不到）。"""
 
     base = s.ensure_console()
     (d / "frames").mkdir(parents=True, exist_ok=True)
@@ -178,8 +203,10 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
     if not r.get("ok"):
         raise RuntimeError(f"控制台拒绝巡航：{r}")
     log(f"cruise on (speed {CRUISE_SPEED}, wall delta {s.wall_delta})")
-    res: dict = {"found_s": None, "avoid_requests": 0, "frames": 0}
+    res: dict = {"found_s": None, "avoid_requests": 0, "frames": 0, "leg_turns": 0}
     prev, frozen_since, last_save = None, None, -1.0
+    leg_s = (getattr(s.args, "leg", 0) or 0) / FORWARD_MPS  # 0 = 不掉头
+    leg_start, turn_dir = time.monotonic(), 1
     try:
         while time.monotonic() - t0 < seconds:
             time.sleep(0.2)
@@ -205,6 +232,14 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
             else:
                 frozen_since = None
             prev = cur
+            if leg_s and time.monotonic() - leg_start >= leg_s:
+                ms = _leg_turn(s, base, turn_dir)
+                res["leg_turns"] += 1
+                log(
+                    f"leg {s.args.leg:g} m done -> turned {'right' if turn_dir > 0 else 'left'} {LEG_TURN_DEG} deg ({ms} ms), cruise again"
+                )
+                turn_dir, leg_start, prev, frozen_since = -turn_dir, time.monotonic(), None, None
+                continue
             dets = [
                 x for x in st["detector"].get("detections", []) if x.get("conf", 0) >= rc.min_conf
             ]
@@ -225,7 +260,7 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
                     {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta},
                 )
                 log("patrol gave up in place -> back to cruise, searching while moving")
-                prev, frozen_since = None, None
+                prev, frozen_since, leg_start = None, None, time.monotonic()
     finally:
         try:
             api(base, "/api/cruise", {"action": "stop"})

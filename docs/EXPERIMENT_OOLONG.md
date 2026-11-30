@@ -56,7 +56,7 @@
 "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" wheel_test.py # 点动
 ```
 记录在 `captures/field/<时间>/`（`terminal.txt` + `net.txt`）。
-演示一轮：巡航 → 看到人偶交给巡检 → 原地扫 8 s 没锁定就回巡航边走边找 → 靠近途中跟丢先后退 0.3 s 再扫（D-034）。
+演示一轮：巡航（**直线约 3 m 就掉头再偏 45°**，左右交替，`--leg 3` 默认；`--leg 0` 关）→ 看到人偶交给巡检 → 原地扫 8 s 没锁定就回巡航边走边找 → 靠近途中跟丢先后退 0.3 s 再扫（D-034）。
 
 **跑不起来先查这三样**（2026-11-30 踩过）：
 1. 只能有一个控制台：摄像头同时只给一个连接发画面。`run_console.sh` 或上次没退干净的控制台开着 → 新脚本「等画面」30 s 后失败。

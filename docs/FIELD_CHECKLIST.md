@@ -39,7 +39,7 @@
 ## 3. 演示（都不需要网）
 | 内容 | 怎么打开 |
 |---|---|
-| **真车演示：巡航避障 + 找人偶**（回车下一轮，q 结束，自动记录） | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/demo.py"`（不贴胶带；贴了加 `--wall 150`） |
+| **真车演示：巡航避障 + 找人偶**（回车下一轮，q 结束，自动记录） | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/demo.py"`（不贴胶带；贴了加 `--wall 150`；直线约 3 m 掉头再偏 45°，`--leg 2` 改距离、`--leg 0` 关） |
 | 四轮点动（回车转 0.5 s，q 退出，先架空） | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"` |
 | 网页控制台（实时画面 + 识别框 + 巡检） | `./scripts/run_console.sh --target mannequin-cv`，浏览器开终端里打印的地址；不连车演示加 `--mock` |
 | 项目全过程页（含演示动画） | 仓库根目录 `python3 -m http.server 8001`，开 `http://localhost:8001/docs/history/` |

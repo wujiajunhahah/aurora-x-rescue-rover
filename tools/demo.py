@@ -20,5 +20,7 @@ from pathlib import Path
 args = sys.argv[1:]
 if "--wall" not in args:
     args += ["--wall", "0"]  # 默认不贴胶带
+if "--leg" not in args:
+    args += ["--leg", "3"]  # 直线约 3 m 掉头再偏 45°，把范围控制在 3 m 左右
 sys.argv = ["offline_session.py", "--steps", "demo", *args]
 runpy.run_path(str(Path(__file__).resolve().parent / "offline_session.py"), run_name="__main__")

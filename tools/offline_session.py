@@ -103,6 +103,9 @@ def main() -> None:
     ap.add_argument("--trials-tape", type=int, default=3)
     ap.add_argument("--trials-search", type=int, default=5)
     ap.add_argument(
+        "--leg", type=float, default=0, help="直线巡航约多少米就掉头再偏 45°（0 = 不掉头）"
+    )
+    ap.add_argument(
         "--wall",
         type=int,
         default=WALL_DELTA_DEFAULT,
