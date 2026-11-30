@@ -1,0 +1,18 @@
+{
+  "splits": {
+    "train": 1020,
+    "val": 127,
+    "test": 86
+  },
+  "status": {
+    "正样本": 587,
+    "未选": 844,
+    "审阅排除": 256,
+    "近重复排除": 23,
+    "空场": 66
+  },
+  "reviewed": 932,
+  "source_sha256": "6ceef19f8c421c4a792d3b194f9bead5f364ebec2ad57759ba915f9965fbc930",
+  "archive_sha256": "a6bcbf15452181770965cdb0566e241c35688d0d01cf29781a5c5630f9bfad24",
+  "positive_boxes": 587
+}
