@@ -33,7 +33,12 @@
       "arrive_cm": 20,
       "arrive_box_h": 0.95,
       "arrive_frames": 2,
-      "final_steps": 2
+      "final_steps": 2,
+      "detect_prob": 0.55,
+      "servo_settle_s": 0.3,
+      "body_settle_s": 0.45,
+      "view_step": 50,
+      "backoff_ms": 300
     }
   },
   "mannequin-cv": {

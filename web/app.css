@@ -194,3 +194,6 @@ small, .note { color:var(--muted); font-size:11px; }
 .checks .wait::before { content:"…"; color:var(--warn); }
 .pre-wheels { display:flex; gap:6px; margin:6px 0 8px; }
 #preflight small.muted { color:var(--muted); font-size:11px; }
+.set.vol { display:flex; align-items:center; gap:10px; }
+.set.vol input[type=range] { flex:1; accent-color:#2f6bff; }
+.set.vol b { min-width:1.5em; text-align:right; }

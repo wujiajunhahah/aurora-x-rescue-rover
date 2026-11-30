@@ -2,13 +2,14 @@
 
 流程：扫描 → 确认 →（转向没标定过才做）转向自检 → 对准 → 靠近 → 停车。全程静音（固件默认静音，控制台每 5 s 重发 `$S0#`）。
 **离线运行**：电脑只连小车热点，不需要外网（出发前用 `tools/ready_check.py` 在断网沙盒里验过，2026-11-29 全绿）。
-车上现在是固件 v2：旧巡检（第 2 节后半）直接能用；**方案 D 要先烧录固件 v3**，一键测试的第一步就带烧录。
+**车上已是固件 v3**（2026-11-30 烧录，USB 读到红外 + 超声波读数）：旧巡检和方案 D 都直接能用，现场不用再烧。
 **出发前 / 到现场 / 回来的一页清单：[FIELD_CHECKLIST.md](FIELD_CHECKLIST.md)**（带什么、跑哪几条命令）。
 
-最后更新：2026-11-29（方案 D、出发前自检）。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）真车 8 轮 3 轮到达；人偶贴近不停车的问题已修（视觉到达，D-025），修后未上真车。
+最后更新：2026-11-30（固件 v3 上车、架空巡航通过、超声波避障 3/3 停住、新增点动 / 演示脚本）。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）真车 8 轮 3 轮到达；人偶贴近不停车的问题已修（视觉到达，D-025），修后未上真车。
 
 > **旧巡检（`real_car_session.py`）只能在空场地用**：不认识障碍物（会撞桌腿、椅子），先清出约 2 m × 2 m 的空地。
-> 有障碍物的 3×3 m 搜索用**方案 D**（`offline_session.py`：固件 v3 超声波避障 + 胶带虚拟墙，[NAVIGATION_PLAN.md](NAVIGATION_PLAN.md) §12），模拟器 20/20，**真车未测**。
+> 有障碍物的 3×3 m 搜索用**方案 D**（`offline_session.py`：固件 v3 超声波避障 + 胶带虚拟墙，[NAVIGATION_PLAN.md](NAVIGATION_PLAN.md) §12），模拟器 20/20。真车 2026-11-30：架空巡航通过；避障 3/3 在纸箱前停住（1 次转向后碰到底部悬空的书柜）；找人偶还没跑完。
+> **不贴胶带**就加 `--wall 0`（= 方案 B：超声波 + 卡住兜底）。模拟器里 B 只有 11/20 找到、会开出框很远 → 场地四周必须用墙 / 纸箱围住。
 
 **最快上手**：退出 FlClash → WiFi 连 `Yahboom_ESP32_WIFI` → `tools/ready_check.py --car` 全绿 → 复制第 2 节的一条命令 → 按回车开始。
 
@@ -37,10 +38,37 @@
   ```
 
 ## 2. 一键测试（推荐）
+**最常用的两条**（完整路径，在哪个目录都能跑）：
+
+四轮点动（车轮架空；回车 = 往前转 0.5 s，q 退出；`--motion backward --ms 300` 换方向 / 时长）：
+```bash
+"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"
+```
+演示：巡航避障 + 找人偶（回车开下一轮，q 结束；每轮最多 3 min；默认不贴胶带，贴了加 `--wall 150`）：
+```bash
+"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/demo.py"
+```
+记录：点动在 `captures/sessions/wheels_<时间>/`，演示在 `captures/sessions/offline_<时间>/`（`report.md` 每轮一行 + 画面 + 事件 + 控制台日志）。
+
+**推荐用 `scripts/field_run.sh` 包一层跑**（每秒记一次 FlClash / WiFi / 路由 / 控制台，出问题 Claude 能还原）：
+```bash
+"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh"              # 演示
+"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" wheel_test.py # 点动
+```
+记录在 `captures/field/<时间>/`（`terminal.txt` + `net.txt`）。
+演示一轮：巡航 → 看到人偶交给巡检 → 原地扫 8 s 没锁定就回巡航边走边找 → 靠近途中跟丢先后退 0.3 s 再扫（D-034）。
+
+**跑不起来先查这三样**（2026-11-30 踩过）：
+1. 只能有一个控制台：摄像头同时只给一个连接发画面。`run_console.sh` 或上次没退干净的控制台开着 → 新脚本「等画面」30 s 后失败。
+   查：`pgrep -fl search_car.server`，有就 `kill -INT <PID>`（会先停车）。
+2. FlClash 会被重新打开：`pgrep -l FlClash` 要没有输出；「退出」菜单不灵就 `pkill -x FlClash; pkill -x FlClashCore`。
+3. 电脑会自动跳回别的 WiFi：`ifconfig en0 | grep "inet 192.168.4"` 要有输出。拔了摄像头线（烧录时）小车热点就没了。
+
 **方案 D 真车测试（扫地机式避障巡航 + 胶带虚拟墙，NAVIGATION_PLAN §12；不需要外网）**：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/offline_session.py
+cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/offline_session.py --steps avoid,search,patrol --wall 0
 ```
+（固件已烧、不贴胶带时的现场用法；去掉 `--steps` 和 `--wall` = 全套。）
 每一步开始前说明怎么摆、确认安全（回车开始 / s 跳过 / q 结束），需要你看的会提示输入；Ctrl+C = 急停，之后可以接着下一步。
 步骤：烧录固件 v3 + 经 USB 测胶带红外对比度（拔摄像头线、车轮架空）→ 架空试巡航 → 超声波避障 ×3 → 虚拟墙 ×3 →
 3×3 m 胶带框里找人偶 ×5 → 旧巡检基线 ×1。只跑其中几步：`--steps lifted,avoid`。旧的深度感知阶段 1~5：`--steps depth,brake,straight,...`。

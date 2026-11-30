@@ -69,6 +69,9 @@ def test_encode_signals():
     assert encode_light(Light.ARRIVED) == "$L4#"
     assert encode_light(Light.OFF) == "$L0#"
     assert encode_sound(False) == "$S0#"
+    assert encode_sound(True) == "$S1#"  # 默认最小音量
+    assert encode_sound(True, 7) == "$S7#"
+    assert encode_sound(True, 99) == "$S10#"
     assert encode_arrival(40) == "$A40#"
     with pytest.raises(ValueError):
         encode_arrival(500)

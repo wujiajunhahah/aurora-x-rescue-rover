@@ -163,6 +163,7 @@
           <button class="mini" data-light="off"><i style="background:#333"></i>Off</button>
         </div>
         <label class="set inline"><input type="checkbox" id="setSound" checked><span>Buzzer sound</span></label>
+        <label class="set inline vol"><span>Volume</span><input type="range" id="setVolume" min="1" max="10" step="1" value="1"><b id="volVal">1</b></label>
         <small class="note">Uses the car's own RGB light, logo LEDs and buzzer (firmware v2). Arrived = red/blue + two-tone siren for 3 s, then green.</small>
       </div>
       <p class="foot">Readings stay empty until the Uno firmware reports them. The official firmware does not, so nothing here is guessed.</p>

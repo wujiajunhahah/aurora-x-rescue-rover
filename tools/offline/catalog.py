@@ -21,6 +21,7 @@ STEPS = (
     ("station", "站点巡航 3 min（阶段 4，搁置）", "会动"),
     ("mission", "3×3 m 找人偶（阶段 5）", "会动"),
     ("patrol", "基线：旧巡检找人偶", "会动"),
+    ("demo", "演示：巡航避障 + 找人偶（轮数不限）", "会动"),
 )
 TITLES = {k: t for k, t, _ in STEPS}
 TARGET = "mannequin-cv"

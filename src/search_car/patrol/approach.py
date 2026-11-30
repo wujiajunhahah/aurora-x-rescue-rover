@@ -111,3 +111,7 @@ class ApproachPhase:
         self._arm(0)
         self.act.signal("search")
         self._lost(now, why)
+        back = getattr(self.act, "backward", None)
+        if self.cfg.backoff_ms and back is not None and back(self.cfg.backoff_ms):
+            self._event(f"Backed off {self.cfg.backoff_ms} ms to make room for turning")
+            self._wait(now, self.cfg.backoff_ms / 1000 + self.cfg.body_settle_s)

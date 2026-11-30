@@ -24,6 +24,9 @@ def verdict(name: str, r: dict) -> str:
     if name == "tape" and rows:
         ok = sum(yes(x["stopped_at_tape"]) and yes(x["back_inside"]) for x in rows)
         return f"{'通过' if ok == len(rows) else '不通过'}（{ok}/{len(rows)} 压线后转回框里）"
+    if name == "demo" and rows:
+        hit = sum(yes(x["really_arrived"]) for x in rows)
+        return f"{hit}/{len(rows)} 轮真到达人偶前"
     if name == "search" and rows:
         hit = sum(yes(x["really_arrived"]) for x in rows)
         bumps = sum(x.get("bumps_seen") or 0 for x in rows)
@@ -169,6 +172,20 @@ def render_report(data: dict) -> str:
                     "avoid_requests",
                     "bumps_seen",
                     "left_area",
+                    "note",
+                ],
+            )
+        elif name == "demo":
+            L += table(
+                r.get("rows", []),
+                [
+                    "trial",
+                    "found_s",
+                    "patrol",
+                    "really_arrived",
+                    "seconds",
+                    "avoid_requests",
+                    "bumps_seen",
                     "note",
                 ],
             )

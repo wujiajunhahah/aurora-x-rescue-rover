@@ -52,6 +52,11 @@ class ControllerActuator:
             return False
         return self.ctl.pulse(Motion.FORWARD, ms)
 
+    def backward(self, ms: int) -> bool:
+        if not self.drive:
+            return False
+        return self.ctl.pulse(Motion.BACKWARD, ms)
+
     def stop(self) -> None:
         self.ctl.release()
 
@@ -93,6 +98,7 @@ class App:
             self.reader = MjpegReader(f"http://{camera_ip}:81/stream", self.hub, flip)
         # 固件 v2 的看门狗与超声波急停；官方固件会忽略这两条
         self.muted = not sound  # 默认静音，启动时加 --sound 才响
+        self.volume = 1  # 1~10，网页上的滑块调（固件 v3）
         self.ctl = MotionController(self.link, firmware_config=self._firmware_config())
         self.recorder = Recorder(self.hub, CAPTURES / "recordings")
         self.target = target
@@ -232,12 +238,18 @@ class App:
 
     def _firmware_config(self) -> tuple[str, ...]:
         """固件 v2 配置：看门狗、急停距离、声音开关（官方固件会忽略）；每 5 s 重发一次。"""
-        return (encode_watchdog(600), encode_estop_distance(15), encode_sound(not self.muted))
+        return (
+            encode_watchdog(600),
+            encode_estop_distance(15),
+            encode_sound(not self.muted, self.volume),
+        )
 
-    def set_muted(self, muted: bool) -> None:
+    def set_muted(self, muted: bool, volume: int | None = None) -> None:
         self.muted = muted
+        if volume is not None:
+            self.volume = max(1, min(10, int(volume)))
         self.ctl.firmware_config = self._firmware_config()
-        self.ctl.command(encode_sound(not muted))
+        self.ctl.command(encode_sound(not muted, self.volume))
 
     @property
     def calibrating(self) -> bool:
@@ -352,7 +364,11 @@ class App:
             # 小车目前不回传传感器数据（官方固件没有）；真机下为 null，界面显示「无数据」
             "telemetry": telemetry,
             "patrol": self.patrol.status(),
-            "signal": {"last": self.actuator.last_signal, "muted": self.muted},
+            "signal": {
+                "last": self.actuator.last_signal,
+                "muted": self.muted,
+                "volume": self.volume,
+            },
             "patrol_config": {
                 k: getattr(self.patrol_cfg, k)
                 for k in (

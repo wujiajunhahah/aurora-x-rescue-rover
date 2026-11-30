@@ -32,6 +32,7 @@ class PatrolConfig:
     frame_latency_s: float = 0.2  # 画面从拍摄到电脑收到的延迟（迟到的旧画面另由 stale_max_s 过滤）
     # ---- 扫描 ----
     viewpoints: tuple[int, ...] = (35, 62, 90, 118, 145)
+    view_step: int = 27  # 视点间隔（按舵机中心自动排视点）；视场 61°，取 50 = 3 个视点
     servo_settle_s: float = 0.25
     body_settle_s: float = 0.35
     frames_per_view: int | None = None  # None：按 detect_prob 自动算，使漏看概率 < 10%
@@ -87,6 +88,8 @@ class PatrolConfig:
     )
     arrive_frames: int = 1  # 连续几帧框高都够才算视觉到达（贴近时框会跳，人偶用 2）
     final_steps: int = 0  # 视觉到达后再直走几小步（不再修正方向），想停得更近时用
+    # 靠近途中跟丢（车多半已经贴着东西）：先后退这么久再原地转身重扫，给转身留出位置（0 = 不退）
+    backoff_ms: int = 0
     approach_blind_steps: int = 6  # 很近时只拍到腿、检测不到，最多再盲走几步（固件闸门兜底）
     # 「没走动」判定：前进前后画面签名的差异小于 max(stall_floor, stall_noise_k × 静止时的噪声)，
     # 且检测框没有变大（stall_growth），就认为车被固件闸门停住了

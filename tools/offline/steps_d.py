@@ -18,7 +18,7 @@ from search_car.console_client import ROOT, api, frame_jpeg
 from search_car.nav.console_robot import ConsoleRobotConfig
 
 from .catalog import CRUISE_SPEED, FROZEN_S
-from .session import Session
+from .session import Quit, Session
 
 
 def _serial_port() -> str | None:
@@ -84,7 +84,7 @@ def step_firmware(s: Session, d: Path) -> dict:
             raise RuntimeError("没找到 USB 串口")
         ser = serial.Serial(port, 115200, timeout=0.2)
         try:
-            time.sleep(2.5)  # 打开串口 Uno 会重启
+            time.sleep(6.5)  # 打开串口 Uno 会重启，开机前 5 秒在等按键选模式、不收指令
             ser.write(b"$T100#")
             time.sleep(0.3)
             floor = _read_ir(ser, 2.0)
@@ -126,10 +126,43 @@ def _small(jpeg: bytes):
     return cv2.resize(g, (32, 24), interpolation=cv2.INTER_AREA).astype("float32")
 
 
+SCAN_GIVE_UP_S = 8.0  # 巡检原地扫描（SCAN / TURN）连续这么久没锁定目标：交回巡航，边走边找
+
+
+def _patrol_until_lost(base: str, seconds: float, log) -> dict:
+    """开巡检，直到到达 / 结束 / 原地扫描超过 SCAN_GIVE_UP_S；返回巡检状态（result 为空 = 交回巡航）。"""
+    r = api(base, "/api/patrol", {"action": "start", "calibrate": False})
+    if not r.get("ok"):
+        raise RuntimeError(f"控制台拒绝开始巡检：{r}")
+    t_end, scan_since, last = time.monotonic() + max(seconds, 10.0), None, ""
+    p: dict = {}
+    while time.monotonic() < t_end:
+        time.sleep(0.5)
+        p = api(base, "/api/status")["patrol"]
+        msg = f"{p['phase']}: {p['message']}"
+        if msg != last:
+            log(f"  {msg}")
+            last = msg
+        if p["phase"] in ("ARRIVED", "LOCKED", "NOT_FOUND", "ABORTED"):
+            break
+        if p["phase"] in ("SCAN", "TURN"):
+            scan_since = scan_since or time.monotonic()
+            if time.monotonic() - scan_since >= SCAN_GIVE_UP_S:
+                p = {
+                    **p,
+                    "result": None,
+                    "message": f"scanned in place {SCAN_GIVE_UP_S:.0f} s without a lock",
+                }
+                break
+        else:
+            scan_since = None
+    api(base, "/api/patrol", {"action": "stop"})
+    return p
+
+
 def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
     """方案 D 的电脑一侧：开固件巡航，每 0.2 s 看一眼：画面不动 1.5 s → 让固件避障；
     seek 时看到人偶（置信度够）→ 停巡航、交给巡检对准靠近停车。画面每 0.5 s 存一张。"""
-    from real_car_session import run_patrol
 
     base = s.ensure_console()
     (d / "frames").mkdir(parents=True, exist_ok=True)
@@ -177,13 +210,22 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
             ]
             if seek and dets:
                 best = max(dets, key=lambda x: x["conf"])
-                res["found_s"] = round(now, 1)
+                res["found_s"] = res["found_s"] or round(now, 1)
                 log(f"target seen (conf {best['conf']:.2f}) -> stop cruise, patrol takes over")
                 api(base, "/api/cruise", {"action": "stop"})
-                p = run_patrol(base, max(90.0, seconds - now), until_done=True)["patrol"]
+                p = _patrol_until_lost(base, seconds - now, log)
                 res["patrol"] = {k: p.get(k) for k in ("result", "message", "elapsed", "phase")}
-                log(f"patrol: {p.get('result')} - {p.get('message')}")
-                break
+                res["handoffs"] = res.get("handoffs", 0) + 1
+                if p.get("result") == "ARRIVED" or time.monotonic() - t0 >= seconds:
+                    break
+                # 原地扫不到 / 跟丢：回去巡航，边走边找（固件巡航自己会避障、后退）
+                api(
+                    base,
+                    "/api/cruise",
+                    {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta},
+                )
+                log("patrol gave up in place -> back to cruise, searching while moving")
+                prev, frozen_since = None, None
     finally:
         try:
             api(base, "/api/cruise", {"action": "stop"})
@@ -291,4 +333,44 @@ def step_search(s: Session, d: Path) -> dict:
         rows.append(row)
         seen = f"看到人偶 {r['found_s']} s" if r["found_s"] else "没看到人偶"
         print(f"    {seen} · 巡检 {p.get('result')}")
+    return {"rows": rows}
+
+
+def step_demo(s: Session, d: Path) -> dict:
+    """演示：一轮 = 巡航避障 → 看到人偶就对准、靠近、停车。回车开下一轮，q 结束。"""
+    rows: list[dict] = []
+    k = 0
+    while True:
+        k += 1
+        try:
+            go = s.gate(
+                f"演示第 {k} 轮（最多 3 min）",
+                "人偶装膜放在场地里；车放起点。场地四周用墙 / 纸箱围住（底部悬空的家具超声波测不到）。人站在场地外，随时 Ctrl+C。",
+            )
+        except Quit:
+            break
+        if not go:
+            continue
+        r = cruise_run(s, d / f"{k:02d}", 60.0 if s.args.quick else 180.0, seek=True)
+        p = r.get("patrol") or {}
+        row = {
+            "trial": k,
+            "found_s": r["found_s"],
+            "patrol": p.get("result"),
+            "seconds": r["seconds"],
+            "avoid_requests": r["avoid_requests"],
+            "frames": r["frames"],
+        }
+        row["really_arrived"] = s.ask(
+            "车真的停在人偶前面？[y/N]：", "y" if p.get("result") == "ARRIVED" else "n"
+        )
+        row["bumps_seen"] = s.ask_num("车身碰到东西几次：", 0)
+        row["note"] = s.ask("随手记一句（回车跳过）：", "")
+        rows.append(row)
+        s.data["steps"]["demo"]["result"] = {"rows": rows}
+        s.save()  # 每轮做完就写盘
+        seen = f"看到人偶 {r['found_s']} s" if r["found_s"] else "没看到人偶"
+        print(f"    {seen} · 巡检 {p.get('result')}")
+        if s.args.yes:
+            break  # 演练只跑一轮
     return {"rows": rows}

@@ -43,10 +43,17 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from offline.catalog import DEFAULT_STEPS, TITLES  # noqa: E402
+from offline.catalog import DEFAULT_STEPS, TITLES, WALL_DELTA_DEFAULT  # noqa: E402
 from offline.session import Quit, Session  # noqa: E402
 from offline.steps_common import step_env, step_patrol  # noqa: E402
-from offline.steps_d import step_avoid, step_firmware, step_lifted, step_search, step_tape  # noqa: E402
+from offline.steps_d import (  # noqa: E402
+    step_avoid,
+    step_demo,
+    step_firmware,
+    step_lifted,
+    step_search,
+    step_tape,
+)
 from offline.steps_nav import (  # noqa: E402
     step_brake,
     step_capture,
@@ -76,6 +83,7 @@ RUNNERS = {
     "station": step_station,
     "mission": step_mission,
     "patrol": step_patrol,
+    "demo": step_demo,
 }
 
 
@@ -94,6 +102,12 @@ def main() -> None:
     ap.add_argument("--trials-avoid", type=int, default=3)
     ap.add_argument("--trials-tape", type=int, default=3)
     ap.add_argument("--trials-search", type=int, default=5)
+    ap.add_argument(
+        "--wall",
+        type=int,
+        default=WALL_DELTA_DEFAULT,
+        help="虚拟墙灵敏度；0 = 关闭（不贴胶带时用）",
+    )
     a = ap.parse_args()
     if a.yes and not a.mock:
         raise SystemExit("--yes 只能配合 --mock：真车每一步都要人确认安全、输入实测值")

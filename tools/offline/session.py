@@ -43,7 +43,7 @@ class Session:
         self.base = ""
         self.depth = None
         self.names: list[str] = []
-        self.wall_delta = WALL_DELTA_DEFAULT
+        self.wall_delta = getattr(args, "wall", WALL_DELTA_DEFAULT)
 
     # ---------- 交互 ----------
     def ask(self, prompt: str, mock):
@@ -91,6 +91,7 @@ class Session:
         self.console, self.base = start_console(
             cdir / "console_stdout.txt", "--target", TARGET, "--log", mock=self.args.mock
         )
+        print("    等控制台连上小车画面（最多 30 s）…", flush=True)
         if not wait_for_stream(self.base):
             raise RuntimeError("控制台起来了但没有画面：看 console/console_stdout.txt")
         print("    等检测模型加载…", flush=True)
@@ -158,8 +159,9 @@ def run_tool(args: list[str], log: Path) -> int:
     print(f"    $ {' '.join(Path(a).name if a.endswith('.py') else a for a in cmd[2:])}")
     with open(log, "w") as f:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        for line in iter(p.stdout.readline, b""):
-            sys.stdout.buffer.write(line)
+        # 按块转发而不是按行：提问（"按回车开始："）不带换行，按行读会一直憋着不显示
+        for chunk in iter(lambda: p.stdout.read1(4096), b""):
+            sys.stdout.buffer.write(chunk)
             sys.stdout.flush()
-            f.write(line.decode(errors="replace"))
+            f.write(chunk.decode(errors="replace"))
         return p.wait()

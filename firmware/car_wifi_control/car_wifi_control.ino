@@ -107,6 +107,9 @@ uint32_t ulLastColor = 1;         // 1 不是有效颜色，保证第一次刷�
 int iLastLogo = -1;
 unsigned int uLastHz = 0;
 bool bMuted = true;              // 默认静音：只亮灯不响，控制台里可以打开声音（$S1#）
+// v3：音量 1~10（$S<n>#），按方波占空比调：1 = 1%（最小），10 = 50%（原来的满音量）
+uint8_t uVolume = 1;
+const uint8_t VOLUME_DUTY[11] = {0, 1, 2, 4, 7, 10, 15, 20, 30, 40, 50};
 #define SIREN_LOW_HZ 900          // 两音警笛的高低音；小蜂鸣器在 1~3 kHz 更响
 #define SIREN_HIGH_HZ 1300
 unsigned int uPreServoAngle = 0;
@@ -592,7 +595,10 @@ void parseSerialData(char* dataBuffer) {
       } else if (dataBuffer[0] == 'L') {  // v2：灯语
         setLightPattern(constrain(strtol(dataBuffer + 1, NULL, 10), 0, 5));
       } else if (dataBuffer[0] == 'S') {  // v2：声音开关
-        bMuted = strtol(dataBuffer + 1, NULL, 10) == 0;
+        long v = strtol(dataBuffer + 1, NULL, 10);
+        bMuted = v <= 0;
+        if (!bMuted) uVolume = constrain(v, 1, 10);
+        uLastHz = 0xFFFF;  // 音量变了：下一次刷新重新设定时器
       } else if (dataBuffer[0] == 'M') {  // v3：避障巡航；重发同一条 = 心跳（喂看门狗），$M0# 停
         int v = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 255);
         if (v == 0) {
@@ -744,10 +750,12 @@ void buzzerTone(unsigned int hz) {
     digitalWrite(BUZZER_PIN, LOW);
     return;
   }
-  TCCR1A = _BV(COM1B0);                // 比较匹配时翻转 OC1B
-  TCCR1B = _BV(WGM12) | _BV(CS11);     // CTC，TOP=OCR1A，8 分频
-  OCR1A = (F_CPU / 16UL) / hz - 1;     // f = F_CPU / (2 * 8 * (1 + OCR1A))
-  OCR1B = 0;
+  // v3：快速 PWM（模式 14，TOP=ICR1，8 分频），OC1B 占空比 = 音量；占空比越小越轻
+  unsigned int top = (F_CPU / 8UL) / hz - 1;
+  TCCR1A = _BV(COM1B1) | _BV(WGM11);
+  TCCR1B = _BV(WGM13) | _BV(WGM12) | _BV(CS11);
+  ICR1 = top;
+  OCR1B = max(1UL, (unsigned long)top * VOLUME_DUTY[uVolume] / 100);
 }
 
 /**
@@ -772,11 +780,11 @@ void updateLights() {
   int logo = 0;
   unsigned int hz = 0;
   switch (uPattern) {
-    case L_SEARCH: {  // 蓝色慢呼吸，Logo 同步：正在巡检
-      unsigned int ph = t % 2000;
-      uint8_t b = ph < 1000 ? ph * 90UL / 1000 : (2000 - ph) * 90UL / 1000;
+    case L_SEARCH: {  // 蓝色呼吸（1.2 s 一次，最亮到满亮度），Logo 同步：正在巡检
+      unsigned int ph = t % 1200;
+      uint8_t b = 20 + (ph < 600 ? ph * 235UL / 600 : (1200 - ph) * 235UL / 600);
       color = RGB.Color(0, 0, b);
-      logo = b * 45;
+      logo = b * 16;
       break;
     }
     case L_FOUND: {  // 黄灯 4 Hz 快闪 1.2 s + 两声短鸣，之后黄灯常亮：发现目标
@@ -786,10 +794,12 @@ void updateLights() {
       hz = (t < 90 || (t >= 180 && t < 270)) ? 1800 : 0;
       break;
     }
-    case L_APPROACH:  // 青色常亮，Logo 2 Hz 闪：正在靠近
-      color = RGB.Color(0, 170, 255);
-      logo = (t / 250) % 2 ? 4095 : 0;
+    case L_APPROACH: {  // 青色 4 Hz 闪，Logo 反相闪：正在靠近（比常亮显眼）
+      bool on = (t / 125) % 2 == 0;
+      color = on ? RGB.Color(0, 255, 255) : RGB.Color(0, 30, 40);
+      logo = on ? 0 : 4095;
       break;
+    }
     case L_ARRIVED:  // 红蓝交替 + 两音警笛 3.2 s，之后绿灯常亮：已到达（救护车）
       if (t < 3200) {
         bool red = (t / 200) % 2 == 0;
@@ -802,7 +812,8 @@ void updateLights() {
       }
       break;
     case L_STOPPED:  // 琥珀色慢闪 + 一声低音：保护停车（刻意和「到达」区分）
-      color = (t / 500) % 2 == 0 ? RGB.Color(255, 80, 0) : 0;
+      color = (t / 500) % 2 == 0 ? RGB.Color(255, 100, 0) : 0;
+      logo = (t / 500) % 2 == 0 ? 4095 : 0;
       hz = t < 300 ? 330 : 0;
       break;
     default:

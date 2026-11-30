@@ -152,8 +152,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.app.actuator.signal(pattern)
             return self._json({"ok": True, "pattern": pattern})
         if path == "/api/sound":
-            self.app.set_muted(not bool(body.get("on", True)))
-            return self._json({"ok": True, "muted": self.app.muted})
+            self.app.set_muted(not bool(body.get("on", True)), body.get("volume"))
+            return self._json({"ok": True, "muted": self.app.muted, "volume": self.app.volume})
         if path == "/api/estop":
             ctl.estop()
             return self._json({"ok": True, "estopped": True})

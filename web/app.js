@@ -307,12 +307,19 @@
 
   // 板载声光：手动测试各个灯语，以及蜂鸣器开关
   $$('#lightBtns button').forEach((b) => (b.onclick = () => { post('/api/signal', { pattern: b.dataset.light }); buzz(10); }));
-  $('#setSound').onchange = (e) => post('/api/sound', { on: e.target.checked });
+  $('#setSound').onchange = (e) => post('/api/sound', { on: e.target.checked, volume: +$('#setVolume').value });
+  // 音量 1~10：拖动时只改数字，松手才发（避免一串指令挤 WiFi）；调音量顺便打开声音，再响一下「发现」试听
+  $('#setVolume').oninput = (e) => ($('#volVal').textContent = e.target.value);
+  $('#setVolume').onchange = (e) => {
+    post('/api/sound', { on: true, volume: +e.target.value });
+    post('/api/signal', { pattern: 'found' });
+  };
   function paintLights(sig) {
     $$('#lightBtns button').forEach((b) => b.classList.toggle('on', b.dataset.light === sig.last));
     $('#tagLights').textContent = sig.last + (sig.muted ? ' · muted' : '');
     $('#aLights').textContent = sig.last + (sig.muted ? ' (muted)' : '');
     if (document.activeElement !== $('#setSound')) $('#setSound').checked = !sig.muted;
+    if (sig.volume && document.activeElement !== $('#setVolume')) { $('#setVolume').value = sig.volume; $('#volVal').textContent = sig.volume; }
   }
 
   // 检测框叠加：按 object-fit: contain 换算到画面实际显示的区域

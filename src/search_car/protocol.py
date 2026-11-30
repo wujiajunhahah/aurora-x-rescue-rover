@@ -67,9 +67,9 @@ def encode_light(pattern: Light) -> str:
     return f"$L{int(Light(pattern))}#"
 
 
-def encode_sound(on: bool) -> str:
-    """$S1# 开声音，$S0# 静音（灯照常）。"""
-    return f"$S{1 if on else 0}#"
+def encode_sound(on: bool, volume: int = 1) -> str:
+    """$S0# 静音（灯照常）；$S<1~10># 开声音并设音量（固件 v3：1 最小，10 = 原来的满音量）。"""
+    return f"$S{max(1, min(10, int(volume))) if on else 0}#"
 
 
 def encode_arrival(cm: int) -> str:

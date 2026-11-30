@@ -351,6 +351,25 @@ def test_target_removed_during_approach_never_signals_arrival():
         assert sim.armed_cm == 0, "离开靠近阶段必须关闭到达闸门"
 
 
+def test_backs_off_before_rescanning_when_lost_during_approach():
+    """靠近途中跟丢：设了 backoff_ms 就先后退一下（给原地转身留位置），没设就不退。"""
+    for backoff in (0, 300):
+        cfg = PatrolConfig(backoff_ms=backoff)
+        sim = Sim(cfg, random.Random(3))
+        sim.dist = 2.5
+        backs: list[int] = []
+        sim.backward = lambda ms: backs.append(ms) or True
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0)
+
+        def remove_when_approaching(sim, patrol):
+            if patrol.s.phase == "APPROACH" and sim.target is not None:
+                sim.target = None
+
+        loop(sim, patrol, 60, remove_when_approaching)
+        assert backs == ([300] if backoff else [])
+
+
 def test_no_approach_mode_stops_at_locked():
     patrol, sim = run(3, cfg=PatrolConfig(approach=False))
     assert patrol.s.result == "LOCKED" and sim.armed_cm == 0
