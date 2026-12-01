@@ -122,6 +122,7 @@ class Recorder:
         self.started_at = 0.0
         self.frames = 0
         self._writer = None
+        self._times = None  # 同名 .times：每帧收到的时间
         self._lock = threading.Lock()
 
     @property
@@ -139,6 +140,9 @@ class Recorder:
             self._writer = cv2.VideoWriter(
                 str(self.path), cv2.VideoWriter_fourcc(*"MJPG"), 7.0, (320, 240)
             )
+            # 每帧收到的时间（epoch 秒，一行一个）：AVI 只记名义 7 帧/秒，实际 5~8 帧/秒，
+            # 复盘（replay.py）靠它把画面和运行记录精确对齐
+            self._times = self.path.with_suffix(".times").open("w")
             self.started_at, self.frames = time.monotonic(), 0
         self.hub.listen(self._on_frame)
         return self.path
@@ -150,6 +154,9 @@ class Recorder:
                 return None
             self._writer.release()
             self._writer = None
+            if self._times is not None:
+                self._times.close()
+                self._times = None
             return self.path
 
     def seconds(self) -> float:
@@ -166,6 +173,8 @@ class Recorder:
         with self._lock:
             if self._writer is not None:
                 self._writer.write(frame)
+                if self._times is not None:
+                    self._times.write(f"{time.time():.3f}\n")
                 self.frames += 1
 
 

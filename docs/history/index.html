@@ -664,6 +664,12 @@ const EVENTS = [
              "每轮跑完多问：车头离人偶几 cm（到了才问）、stage 3 碰了几次；实验总表加「真到达」「停车 cm」两列，原来「真到达」只存在 log.jsonl、人看的表里没有",
              "real_car_session、离线演示用模拟器演练时也不再写实验总表；140 个测试，模拟器走过标定跳过 / 回车 / --yes 三种情况"],
     refs: "tools/find.py · src/search_car/explog.py · src/search_car/console_client.py · src/search_car/netcheck.py · tests/test_find.py · tests/test_explog.py" },
+  { date: "2026-12-01", kind: "milestone", title: "复盘工具：录像和运行记录对齐，用真实画面看发生了什么（D-041）",
+    points: ["录像每帧记下收到的时间（同名 .times）；tools/replay.py 出关键时刻拼图（绿框 = 当时控制台检到的，黄框 = 离线重跑）、时间线、关键数字",
+             "老录像没有每帧时间：用「当时的框」和「离线重跑的框」自动对齐（11-30 两段分别挪 +1.65 s、+1.00 s 后重合）",
+             "用 11-30 三段真车录像验证，每段约 10 s；17:37 那轮扫描漏看 225°~285°，17:56 两次巡检漏看 90° 和 10°",
+             "照出一个真问题：17:54 车已贴到人偶（框高 1.00），一个 0.28、框高 0.53 的框让巡检改回 600 ms 大步，冲到腿上判「跟丢」；现在的代码仍会这样，待定是否修"],
+    refs: "src/search_car/replay.py · tools/replay.py · src/search_car/camera.py · tests/test_replay.py · captures/replays/rec_20261130_*/ · docs/DECISIONS.md D-041" },
   { date: "2026-11-27", kind: "milestone", title: "六段贴膜新录像完成首轮人偶标注",
     points: ["六段 AVI 实际解码 937 帧（320×240、文件帧率 7），按时间间隔与片内画面差异保留 212 张候选。",
              "逐张对照原画、增强图、前后帧与叠框图。正式集含 138 张、140 个人偶框，训练 75、验证 17、测试 46 张。同一段录像固定在一个集合。",
@@ -756,6 +762,7 @@ const RUNS = [
 ];
 const GALLERY = [
   { img: "../assets/first_frame_320x240.jpg", cap: "11-02 第一帧车载画面" },
+  { img: "media/replay_20261130_175411_keys.jpg", cap: "11-30 17:54 复盘拼图：贴到人偶腿上却判「跟丢」（绿框 = 当时控制台，黄框 = 离线重跑）" },
   { img: "media/rec_20261119_154833.jpg", video: "rec_20261119_154833.mp4", cap: "11-19 控制台（模拟器）" },
   { img: "media/rec_20261123_165057.jpg", video: "rec_20261123_165057.mp4", cap: "11-23 第一次真车巡检，画面倒置（21 s）" },
   { img: "media/rec_20261126_135706.jpg", video: "rec_20261126_135706.mp4", cap: "11-26 装膜后手动开车（35 s）" },

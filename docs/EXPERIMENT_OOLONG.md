@@ -53,6 +53,12 @@
 
 每轮：回车开始 / q 结束；Ctrl+C 急停。每轮自动录像；跑完问你：车真的停在人偶前面没有、车头离人偶几 cm（卷尺量，到了才问）、stage 3 碰了几次、一句备注。
 都记进 `captures/experiments/LOG.md` 的一行（阶段、结果、真到达、用时、几秒看到、停车 cm、碰撞、备注、视频）。
+
+**跑完复盘**（不连车，看真实画面里到底发生了什么；每段约 10 s）：
+```bash
+"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/replay.py" all
+```
+实验总表里每一轮出一个 `captures/replays/<录像名>/`：`keys.jpg` 关键时刻拼图（绿框 = 当时控制台检到的，黄框 = 离线重跑）、`timeline.png`（阶段、转 / 走、置信度、框高、舵机）、`summary.md`（几秒检到、跟丢几次、指令有没有失败、每个地方哪些方向没看过）。不写参数 = 最新一段真车录像；`replay.py 3` = 第 3 行。
 网页控制台（`./scripts/run_search.sh`）自动模式里的「Find the mannequin」面板是同一套逻辑：选 1 / 2 / 3，按 Start，实时看状态（阶段、在做什么、第几个地方、几秒看到）。
 `tools/demo.py` 现在等于 `find.py --stage 3`。出发前 `tools/ready_check.py` 会用模拟器把三个阶段各跑一轮。
 

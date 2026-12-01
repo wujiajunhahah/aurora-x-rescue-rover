@@ -51,4 +51,5 @@
 
 ## 4. 回来（有网时）
 找人偶每轮一行在 `captures/experiments/LOG.md`（实验总表），详细记录在 `captures/sessions/find_s<阶段>_<时间>/`；方案 D 测试在 `captures/sessions/offline_<时间>/`（`report.md` 带验收判定）。
-告诉 Claude「看实验总表」或「测完了」，它会读这些记录、更新历史页和项目状态。录像不入库。
+复盘（每轮出拼图、时间线和数字，在 `captures/replays/`）：`../.venv/bin/python tools/replay.py all`。
+告诉 Claude「看实验总表」或「测完了」，它会先复盘、再读这些记录，更新历史页和项目状态。录像不入库。

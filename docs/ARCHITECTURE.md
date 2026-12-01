@@ -19,7 +19,7 @@ WiFi 下小车**没有传感器数据回传**给电脑（固件 v3 的 `$T` 遥�
 | 模块 | 文件 | 输入 → 输出 | 状态 |
 |---|---|---|---|
 | 指令编码 | `protocol.py` | `Motion` → 协议字符串 | done |
-| 取流 | `camera.py`（`FrameHub`） | MJPEG → 最新一帧（旧帧丢弃）、画面翻转 | done |
+| 取流 | `camera.py`（`FrameHub`） | MJPEG → 最新一帧（旧帧丢弃）、画面翻转；录像带每帧时间（`.times`，D-041） | done |
 | 检测接口 | `detection.py` | `Detection` / `Detector` / `Enhancer` 三个接口，不依赖任何模型 | done（D-021） |
 | 目标注册 | `targets.py` + `config/targets.json` | 目标名 → 检测器配置 + 靠近参数（瓶子、人偶、人） | done |
 | 检测组装 | `vision.py`（`build_detector`、`EnhancedDetector`、`DetectionWorker`） | 配置 → 检测器（YOLO 或「包.模块:类名」）；只处理最新帧 | done |
@@ -28,6 +28,7 @@ WiFi 下小车**没有传感器数据回传**给电脑（固件 v3 的 `$T` 遥�
 | 找人偶（分阶段搜索） | `roam.py`（`Roam`、`square_spiral` 扩展方形、`chunks` 拆脉冲）+ `tools/find.py` | 阶段 1 原地扫 / 2 扫完走一段（边走边扫）/ 3 走的那段换固件避障巡航；只经控制台 HTTP | 模拟器三阶段到达，真车未测（D-040） |
 | 网页找人偶 | `roam_runner.py`（后台线程跑 `Roam`）+ `/api/roam` + `web/roam.js` | 按钮选阶段、开始 / 停止；阶段、用时、几秒看到、事件实时显示 | 模拟器验证，真车未用 |
 | 实验总表 | `explog.py` | 每次搜索 → `captures/experiments/log.jsonl` + `LOG.md`（一轮一行，模拟器不记） | 真车还没写过 |
+| 复盘 | `replay.py` + `tools/replay.py` | 录像（+ 每帧时间 `.times`）+ 运行记录 → 关键时刻拼图、时间线、关键数字；可离线重跑同一个检测器；只读 | 用 11-30 三段真车录像验证（D-041） |
 | 模拟器 | `mock.py` | 假画面 + 假车；环境变量可设人偶位置、认得出的距离、转速（`SEARCH_CAR_MOCK_*`） | done |
 | 转动模型 / 覆盖 | `turnmodel.py`、`coverage.py` | 转速 + 滑行在线拟合；按方位记「看过没有」 | done |
 | 运动控制 | `link.py`（`MotionController`） | 动作 → WebSocket；急停、心跳、发送与状态分锁、失败计数 | done |
@@ -75,7 +76,7 @@ tests/                     单元测试（不依赖硬件）
 tools/                     真车测试、评测、标定、发布脚本（find 找人偶唯一指令、offline_session + offline/、real_car_session、wheel_test、run_report、nav_eval、viz3d…）
 config/                    targets.json（找什么）、patrol.json（真车标定）、camera.json（画面翻转）
 scripts/                   环境与固件构建、控制台启动（run_console / run_search）、现场记录（field_run）
-captures/                  本机记录，不入库：sessions/（每次运行）、runs/（控制台）、recordings/（录像）、experiments/LOG.md（实验总表）
+captures/                  本机记录，不入库：sessions/（每次运行）、runs/（控制台）、recordings/（录像）、experiments/LOG.md（实验总表）、replays/（复盘）
 ```
 
 ## 6. 2026-11-26 视觉实验入口
