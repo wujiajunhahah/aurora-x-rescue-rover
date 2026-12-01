@@ -284,7 +284,7 @@ iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radiu
   <p class="muted">视频按仓库规则不进 Git（<code>AGENTS.md</code>）：本地在 <code>captures/recordings/mp4/</code>，线上版（Vercel）随页面一起发布。封面图在 <code>docs/history/media/</code>。</p>
   <div class="gallery" id="gallery"></div>
 
-  <h3 style="margin-top:18px">最终演示的模拟动画（3D，示意，不是真实检测输出）</h3>
+  <h3 style="margin-top:18px">最终演示动画（3D）：回放 find.py 三个阶段在模拟器里的真实运行（车、摄像头、检测器是模拟的，每个决定是真代码）</h3>
   <iframe src="../viewer/demo.html" loading="lazy" title="最终演示模拟动画"></iframe>
   <p class="muted">打不开时：<a href="https://search-car-demo.vercel.app/demo.html">search-car-demo.vercel.app/demo.html</a>，本地（不用网）：仓库根目录 <code>python3 -m http.server 8001</code>，开 <code>http://localhost:8001/docs/history/</code>。</p>
 
@@ -682,6 +682,13 @@ const EVENTS = [
              "现场清单的命令都写成完整路径，在哪个目录都能跑：自检 → stage 1 标定 → stage 2 → stage 3 → 复盘",
              "ready_check 断网沙盒全绿：依赖、4 个目标的模型、控制台、方案 D 演练 7 步、找人偶三个阶段都到达、固件离线编译（69% Flash）"],
     refs: "docs/FIELD_CHECKLIST.md · docs/EXPERIMENT_OOLONG.md · README.md · docs/ARCHITECTURE.md · docs/SETUP.md · docs/GETTING_STARTED.md" },
+  { date: "2026-12-02", kind: "fix", title: "模拟器照真车贴近人偶的样子；演示动画改成回放真实代码（D-043）",
+    points: ["演示动画原来是 11-23 手写的示意（摄像头不转、每次转 12°、30 cm 停车），算法改了四次它都没跟着变；现在只播放模拟器里真跑 find.py 三个阶段的轨迹，算法再改，重新导出就同步",
+             "控制台模拟器按木质人偶出框，贴近时照真车：占满画面后几乎检不到、偶尔冒小框；可以放纸箱；演练终于会走到盲走和 D-042",
+             "三个场景都到达：原地找 34 s（D-042 拦下一个小框）、走着找 45 s（走第一段时看到）、避障找 155 s（绕开两个纸箱）",
+             "模拟器照出一个要上真车看的地方：避障找视觉到达后直走最后几小步、不再修正方向，人偶偏到车头左边 36°，超声波看不到，车身擦到了人偶",
+             "154 个测试；ready_check 断网沙盒全绿，三个阶段的演练用的就是新模拟器"],
+    refs: "src/search_car/mock.py · tools/export_demo.py · docs/viewer/demo.html · docs/viewer/data/ · tests/test_mock.py · docs/DECISIONS.md D-043" },
   { date: "2026-11-27", kind: "milestone", title: "六段贴膜新录像完成首轮人偶标注",
     points: ["六段 AVI 实际解码 937 帧（320×240、文件帧率 7），按时间间隔与片内画面差异保留 212 张候选。",
              "逐张对照原画、增强图、前后帧与叠框图。正式集含 138 张、140 个人偶框，训练 75、验证 17、测试 46 张。同一段录像固定在一个集合。",
@@ -774,6 +781,7 @@ const RUNS = [
 ];
 const GALLERY = [
   { img: "../assets/first_frame_320x240.jpg", cap: "11-02 第一帧车载画面" },
+  { img: "media/demo_find_s1_d042.jpg", cap: "12-02 演示动画回放真实代码：贴近人偶时 D-042 拦下一个小框（红虚线），车接着小步蹭、判到达" },
   { img: "media/replay_20261130_175411_keys.jpg", cap: "11-30 17:54 复盘拼图：贴到人偶腿上却判「跟丢」（绿框 = 当时控制台，黄框 = 离线重跑）" },
   { img: "media/rec_20261119_154833.jpg", video: "rec_20261119_154833.mp4", cap: "11-19 控制台（模拟器）" },
   { img: "media/rec_20261123_165057.jpg", video: "rec_20261123_165057.mp4", cap: "11-23 第一次真车巡检，画面倒置（21 s）" },

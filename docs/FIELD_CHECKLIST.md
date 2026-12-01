@@ -3,13 +3,13 @@
 细节和排错见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)；这一页只管「别漏东西」。
 命令都写了完整路径，在哪个目录都能跑；一次复制一条（zsh 不认命令后面的 `#` 注释）。
 
-## 1. 出发前（有网时，约 6 分钟）
+## 1. 出发前（有网时，约 7 分钟）
 ```bash
 "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/ready_check.py"
 ```
 它在 macOS 断网沙盒里（除本机外不能外连、代理变量清空）检查：Python 依赖、4 个目标的检测模型离线加载和推理、
 控制台 + 真检测器 + 网页、方案 D 全流程模拟演练、固件 v3 离线编译、磁盘空间。**全绿 = 现场不需要任何下载。**
-2026-12-02 实测全绿（约 6 min，记录 `captures/ready/ready_20261202_000503.txt`）；其中用模拟器把找人偶三个阶段各跑一轮（约 3 min）。
+2026-12-02 实测全绿（约 7 min，记录 `captures/ready/ready_20261202_003907.txt`）；其中用模拟器把找人偶三个阶段各跑一轮（约 4 min，模拟器贴近人偶时照真车，会盲走）。
 
 **要带的东西**（软件之外，脚本查不了）：
 - [ ] 小车（电池充满）、木质人偶、模糊膜
@@ -59,8 +59,8 @@
 | 四轮点动（回车转 0.5 s，q 退出，先架空） | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"` |
 | 网页控制台（实时画面 + 识别框 + 巡检） | `./scripts/run_console.sh --target mannequin-cv`，浏览器开终端里打印的地址；不连车演示加 `--mock` |
 | 项目全过程页（含演示动画） | 仓库根目录 `python3 -m http.server 8001`，开 `http://localhost:8001/docs/history/` |
-| 3D 回放平台（方案 D 模拟） | 同一个服务，开 `http://localhost:8001/tools/viz3d/` |
-| 演示动画 / 3D 零件 | 同一个服务，开 `http://localhost:8001/docs/viewer/demo.html`、`/docs/viewer/` |
+| 3D 回放平台（11-29 方案 A~D 避障巡航对比） | 同一个服务，开 `http://localhost:8001/tools/viz3d/` |
+| 演示动画（回放 find.py 三个阶段在模拟器里的真实运行）/ 3D 零件 | 同一个服务，开 `http://localhost:8001/docs/viewer/demo.html`（加 `?scene=s2` 直接看走着找）、`/docs/viewer/`；线上 https://search-car-demo.vercel.app/demo.html |
 
 线上版 https://search-car-demo.vercel.app/history/ 要网；本地版内容一样（视频从 `captures/recordings/mp4/` 读）。
 

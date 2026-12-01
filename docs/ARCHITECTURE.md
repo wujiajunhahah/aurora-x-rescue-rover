@@ -29,7 +29,7 @@ WiFi 下小车**没有传感器数据回传**给电脑（固件 v3 的 `$T` 遥�
 | 网页找人偶 | `roam_runner.py`（后台线程跑 `Roam`）+ `/api/roam` + `web/roam.js` | 按钮选阶段、开始 / 停止；阶段、用时、几秒看到、事件实时显示 | 模拟器验证，真车未用 |
 | 实验总表 | `explog.py` | 每次搜索 → `captures/experiments/log.jsonl` + `LOG.md`（一轮一行，模拟器不记） | 真车还没写过 |
 | 复盘 | `replay.py` + `tools/replay.py` | 录像（+ 每帧时间 `.times`）+ 运行记录 → 关键时刻拼图、时间线、关键数字；可离线重跑同一个检测器；只读 | 用 11-30 三段真车录像验证（D-041） |
-| 模拟器 | `mock.py` | 假画面 + 假车；环境变量可设人偶位置、认得出的距离、转速（`SEARCH_CAR_MOCK_*`） | done |
+| 模拟器 | `mock.py` | 假画面 + 假车；人偶按木质人偶的大小出框，贴近时照真车（占满画面后几乎检不到、偶尔冒小框）；环境变量可设人偶位置、认得出的距离、转速、障碍物、小框概率、逐帧轨迹（`SEARCH_CAR_MOCK_*`，D-043） | done |
 | 转动模型 / 覆盖 | `turnmodel.py`、`coverage.py` | 转速 + 滑行在线拟合；按方位记「看过没有」 | done |
 | 运动控制 | `link.py`（`MotionController`） | 动作 → WebSocket；急停、心跳、发送与状态分锁、失败计数 | done |
 | 控制台 | `server.py`（HTTP 路由）+ `app.py`（装配）+ `settings.py`（配置文件）+ `netcheck.py`（代理 TUN 检查）+ `web/` | 网页摇杆、舵机、急停、巡检、巡航、找人偶、标定、音量、运行记录 | done（D-033 拆分） |
@@ -73,7 +73,7 @@ firmware/car_wifi_control/ Uno 固件（官方遥控固件为起点，改动写�
 arduino-libs/              固定版本的开源 Arduino 库（编译必须用这套）
 src/search_car/            电脑端 Python 包
 tests/                     单元测试（不依赖硬件）
-tools/                     真车测试、评测、标定、发布脚本（find 找人偶唯一指令、offline_session + offline/、real_car_session、wheel_test、run_report、nav_eval、viz3d…）
+tools/                     真车测试、评测、标定、发布脚本（find 找人偶唯一指令、offline_session + offline/、real_car_session、wheel_test、run_report、nav_eval、viz3d、export_demo（演示动画的数据）…）
 config/                    targets.json（找什么）、patrol.json（真车标定）、camera.json（画面翻转）
 scripts/                   环境与固件构建、控制台启动（run_console / run_search）、现场记录（field_run）
 captures/                  本机记录，不入库：sessions/（每次运行）、runs/（控制台）、recordings/（录像）、experiments/LOG.md（实验总表）、replays/（复盘）

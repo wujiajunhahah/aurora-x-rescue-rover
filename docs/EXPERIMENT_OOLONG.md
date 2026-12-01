@@ -64,7 +64,8 @@
 
 演练（不连车，不记进实验总表）：`find.py --mock --yes --stage 2`；想让人偶一开始看不到：
 `SEARCH_CAR_MOCK_TARGET="-1.1,0.4" SEARCH_CAR_MOCK_RANGE_M=1.0 SEARCH_CAR_MOCK_ROTATE_DPS=213 …find.py --mock --yes --stage 2`
-（人偶位置、认得出的距离、按真车标定的转速转）。
+（人偶位置、认得出的距离、按真车标定的转速转）。stage 3 想要障碍物，再加 `SEARCH_CAR_MOCK_OBSTACLES="0.05,-0.45,0.12;0.45,-0.8,0.1"`（圆柱：x,z,半径，米）。
+模拟器贴近人偶时照真车出框（占满画面后几乎检不到、偶尔冒出小一截的框，`SEARCH_CAR_MOCK_PARTIAL` 调概率，默认 5%），所以演练也会走到盲走和 D-042。
 
 **其他工具**（完整路径，在哪个目录都能跑）：
 

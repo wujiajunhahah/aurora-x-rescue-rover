@@ -35,6 +35,7 @@
 - 2026-11-30 方案 D 上真车：固件 v3 已烧录，超声波避障 3/3 停住，演示 4 轮到达装膜人偶（13.3 / 28.3 / 7.4 / 16.3 s，0 碰撞），见 docs/EXPERIMENT_OOLONG.md。
 - 2026-12-01 找人偶收成一个指令 `tools/find.py --stage 1/2/3`（原地找 / 走着找 / 避障找，网页控制台同一套）。模拟器里三个阶段都到达，真车未测。
 - 2026-12-01 复盘工具 `tools/replay.py`：把录像和运行记录对齐，出关键时刻拼图、时间线和数字。用 11-30 三段真车录像查出：车贴近人偶后被一个低置信度小框带偏、改迈大步冲过头，当天修好（D-042），真车未测。
+- 2026-12-02 控制台模拟器照真车贴近人偶的样子出框、可以放障碍物；演示动画改成回放 find.py 三个阶段在模拟器里的真实运行，不再是手写的示意（D-043）。
 
 ## 快速开始
 
@@ -71,7 +72,7 @@ vendor/roboduino-v2/        官方资料、示例代码、驱动、APP、组装�
 models/yolo26n.pt           YOLO26n 预训练权重
 arduino-libs/               固定版本的开源 Arduino 库
 src/search_car/             电脑端 Python 包
-docs/viewer/                three.js：最终演示动画 demo.html + 3D 零件查看器（./tools/serve_viewer.sh）
+docs/viewer/                three.js：最终演示动画 demo.html（回放 find.py 在模拟器里的真实运行，tools/export_demo.py 导出）+ 3D 零件查看器（./tools/serve_viewer.sh）
 web/  src/search_car/server.py   手机/电脑控制台（./scripts/run_console.sh --mock），见 docs/APP.md
 src/search_car/patrol/     巡检扫描状态机（骨架 + 扫描/对准/靠近三阶段），见 docs/PATROL.md
 src/search_car/nav/         有障碍物场地的导航（仿真中），见 docs/NAVIGATION_PLAN.md

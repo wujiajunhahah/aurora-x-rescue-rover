@@ -36,6 +36,7 @@
 - 摄像头同时只给**一个**连接发画面：上次没退干净的控制台（`pgrep -fl search_car.server`）会让新的等不到画面
 - 每次真车搜索自动录像，并在 `captures/experiments/LOG.md` 记一行（`src/search_car/explog.py`；模拟器不记）。用户说「看实验总表」就读它
 - 分析真车结果先复盘、别只读日志：`tools/replay.py all` 把录像和运行记录对齐，每轮出 `captures/replays/<录像名>/`（`summary.md` 数字、`keys.jpg` 关键时刻拼图可以直接看图、`timeline.png`）；录像同名 `.times` 是每帧时间
+- 演示动画 `docs/viewer/demo.html` 只播放 `tools/export_demo.py` 导出的真实运行轨迹（模拟器里真跑 find.py，D-043）：改了巡检或找人偶的逻辑就重新导出，别在页面里手写算法
 - 巡检设计与参数：`docs/PATROL.md`；改巡检逻辑后必须跑 `pytest tests/test_patrol.py`（仿真成功率断言）
 - 找人偶的编排在 `src/search_car/roam.py`（只经控制台 HTTP，不碰巡检内部，D-040）；改它后跑 `pytest tests/test_roam.py` 和 `tools/find.py --mock --yes --stage 1/2/3`
 - 有障碍物场地的导航：`docs/NAVIGATION_PLAN.md`、`src/search_car/nav/`；改导航后跑 `pytest tests/test_nav.py` 和 `tools/nav_eval.py`（20 个随机办公室，对比成功率、用时、碰撞）
@@ -57,6 +58,7 @@ PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload 
 .venv/bin/python tools/find.py --stage 1   # 找人偶：唯一的指令（1 原地找 / 2 走着找 / 3 避障找，逻辑在 src/search_car/roam.py）
 ./scripts/run_search.sh                     # 同一套找人偶的网页版（Find the mannequin 面板：选阶段、Start、看状态）
 .venv/bin/python tools/replay.py all       # 复盘：录像 + 运行记录对齐，出拼图 / 时间线 / 数字（不连车，逻辑在 src/search_car/replay.py）
+.venv/bin/python tools/export_demo.py     # 演示动画的数据：模拟器里真跑 find.py 三个阶段（docs/viewer/demo.html 播放，约 4 分钟）
 .venv/bin/python tools/offline_session.py   # 一键离线全测（方案 D，上车用；--mock --yes --quick 演练）
 .venv/bin/python tools/ready_check.py       # 出发前：断网沙盒里查软件全套；--car 到现场查网络/摄像头/串口（docs/FIELD_CHECKLIST.md）
 ```

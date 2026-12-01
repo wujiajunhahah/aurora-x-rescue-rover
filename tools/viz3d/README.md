@@ -1,6 +1,9 @@
 # 避障巡航 · 3D 仿真回放（three.js）
 
-回放办公室模拟器里的避障巡航（`src/search_car/nav/cruise.py`），对比方案 A/B/C/D。
+回放办公室模拟器里的避障巡航（`src/search_car/nav/cruise.py`），对比方案 A/B/C/D（2026-11-29）。
+
+> 现在 find.py stage 3 走的那一段就是方案 D。**find.py 三个阶段的完整运行**（扫描、换地方、对准、靠近）回放在
+> `docs/viewer/demo.html`，数据由 `tools/export_demo.py` 用控制台模拟器真跑导出（D-043）。
 
 ```bash
 ../.venv/bin/python tools/export_replay.py            # 布局 0~19 × 方案 A/B/C/D → tools/viz3d/data/replay.json（约 2 MB，12 s）
