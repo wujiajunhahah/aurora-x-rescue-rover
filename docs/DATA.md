@@ -37,7 +37,7 @@
 - [全过程在线记录](https://search-car-demo.vercel.app/history/)提供团队开发时间线、真车运行摘要和已发布素材。页面源文件为`docs/history/index.html`，配图在`docs/history/media/`。
 - [仓库内数值证据](reports/vision-20261126/README.md)保存逐帧输出、配置、模型与原片校验值，组员可以直接在GitHub阅读。
 - [视觉展示交接](reports/视觉展示交接.md)提供通俗解释、真实证据与镜头安排。
-- 真车记录原件位置为操作电脑的`captures/runs/<运行编号>/`，录像在`captures/recordings/`，完整运行明细由硬件操作成员保存。分享时需保留运行编号与固件/目标配置。共享网盘统一目录仍待团队填写。
+- 真车记录原件位置为操作电脑的`captures/runs/<运行编号>/`，录像在`captures/recordings/`（12-01 起每段旁有同名`.times`，是每帧收到的时间），每轮一行的实验总表在`captures/experiments/`（`LOG.md`人看、`log.jsonl`机器读），复盘结果在`captures/replays/<录像名>/`（`tools/replay.py`），完整运行明细由硬件操作成员保存。分享时需保留运行编号与固件/目标配置。共享网盘统一目录仍待团队填写。
 
 五段静止片原名为`rec_20261126_140045.avi`、`140101.avi`、`140114.avi`、`140126.avi`、`140139.avi`，后三项前缀同首项。114已用于选参，其余四段也已参与效果比较，后续模型最终独立测试应另拍新片。
 

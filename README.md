@@ -23,7 +23,7 @@
 | 团队分工与协作 | [TEAM](docs/TEAM.md) · [WORKFLOW](docs/WORKFLOW.md) |
 | 官方接线、课程、APP、示例、原始方案 | [厂商资料](docs/VENDOR_RESOURCES.md) · [早期共识](docs/项目共识.md) |
 | AI 代理继续工作 | [AGENTS.md](AGENTS.md) |
-| 上车测试 | **[`docs/EXPERIMENT_OOLONG.md`](docs/EXPERIMENT_OOLONG.md)（操作手册：找瓶子 / 人偶；找人偶就一条命令 `tools/find.py`）** |
+| 上车测试 | **[`docs/EXPERIMENT_OOLONG.md`](docs/EXPERIMENT_OOLONG.md)（操作手册：找瓶子 / 人偶；找人偶就一条命令 `tools/find.py`）** · 一页现场清单 [`FIELD_CHECKLIST.md`](docs/FIELD_CHECKLIST.md) · 跑完复盘 `tools/replay.py all` |
 | 做导航（有障碍物） | [`docs/NAVIGATION_PLAN.md`](docs/NAVIGATION_PLAN.md)、`src/search_car/nav/` |
 
 ## 已有成果与当前边界
@@ -34,6 +34,7 @@
 - 第三轮微调在相同的 86 张历史留出图上命中 78 张，第二轮命中 36 张（置信度 0.25、IoU ≥ 0.50）。新录像收录的 66 张训练空场中，误报帧由 1 增至 5。第三轮权重供实机视觉预览，正式巡检仍用原版 YOLO26n。
 - 2026-11-30 方案 D 上真车：固件 v3 已烧录，超声波避障 3/3 停住，演示 4 轮到达装膜人偶（13.3 / 28.3 / 7.4 / 16.3 s，0 碰撞），见 docs/EXPERIMENT_OOLONG.md。
 - 2026-12-01 找人偶收成一个指令 `tools/find.py --stage 1/2/3`（原地找 / 走着找 / 避障找，网页控制台同一套）。模拟器里三个阶段都到达，真车未测。
+- 2026-12-01 复盘工具 `tools/replay.py`：把录像和运行记录对齐，出关键时刻拼图、时间线和数字。用 11-30 三段真车录像查出：车贴近人偶后被一个低置信度小框带偏、改迈大步冲过头，当天修好（D-042），真车未测。
 
 ## 快速开始
 
@@ -53,7 +54,7 @@ cd low-visibility-search-car
 ./scripts/run_console.sh --mock --target mannequin-cv
 ```
 
-只观察真实摄像头的双画面对照时，电脑连接小车热点并关闭代理TUN，摆正镜头后运行。Q或Esc退出。
+只观察真实摄像头的双画面对照时，电脑连接小车热点（FlClash 开着没关系，先关掉常用 WiFi 的自动加入），摆正镜头后运行。Q或Esc退出。
 
 ```bash
 .venv/bin/python tools/preview_live_compare.py

@@ -42,7 +42,7 @@
 - **Move … m first leg**：阶段 2 / 3 扩展方形的第一段（默认 0.75 m）。
 - Start / Stop；急停中、检测器没就绪时拒绝开始。
 - 状态：Phase（在做什么）、Time、Seen at（几秒看到）、Spot（第几个地方，阶段 2 / 3 带转了几次）、Rounds（第几轮、实验总表第几行）；下面是最近的事件。
-- 每轮自动录像，记录在 `captures/sessions/web_<时间>/`；真车每轮一行进 `captures/experiments/LOG.md`（模拟器不记）。
+- 每轮自动录像，记录在 `captures/sessions/web_<时间>/`；真车每轮一行进 `captures/experiments/LOG.md`（模拟器不记）；跑完用 `tools/replay.py all` 把录像和记录对齐复盘（`captures/replays/`）。
 
 ## 安全设计
 - 手指按住期间每 140 ms 发一次心跳；松手、切后台、断线，服务端 400 ms 内发停车（连发 3 次）。

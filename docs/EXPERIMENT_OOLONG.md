@@ -5,7 +5,7 @@
 **车上已是固件 v3**（2026-11-30 17:2x 最后一次烧录：人偶停车 10 cm、靠近时急停让位、灯光加亮、音量 1~10）：旧巡检和方案 D 都直接能用，现场不用再烧。
 **出发前 / 到现场 / 回来的一页清单：[FIELD_CHECKLIST.md](FIELD_CHECKLIST.md)**（带什么、跑哪几条命令）。
 
-最后更新：2026-12-01（找人偶收成 `find.py` 一个指令三个阶段，模拟器三阶段都到达，真车未测；FlClash 不用退）。2026-11-30 晚：演示真车 4 轮到达装膜人偶、掉头生效；检测器加载 63 s → 2 s；人偶停车 20 → 10 cm；每轮自动录像。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）演示 11-30 **4 轮到达、0 碰撞**（13.3 / 28.3 / 7.4 / 16.3 s）；停车改到 10 cm 后还没上车量。
+最后更新：2026-12-02（12-01：找人偶收成 `find.py` 一个指令三个阶段，模拟器三阶段都到达，真车未测；FlClash 不用退；跑完用 `tools/replay.py` 复盘；贴近人偶后突然变小的框不再让车冲过头，D-042）。2026-11-30 晚：演示真车 4 轮到达装膜人偶、掉头生效；检测器加载 63 s → 2 s；人偶停车 20 → 10 cm；每轮自动录像。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）演示 11-30 **4 轮到达、0 碰撞**（13.3 / 28.3 / 7.4 / 16.3 s）；停车改到 10 cm 后还没上车量。
 
 > **旧巡检（`real_car_session.py`）只能在空场地用**：不认识障碍物（会撞桌腿、椅子），先清出约 2 m × 2 m 的空地。
 > 有障碍物的 3×3 m 搜索用 **`find.py --stage 3`**（12-01 起；走的那段就是方案 D 的固件 v3 超声波避障巡航，[NAVIGATION_PLAN.md](NAVIGATION_PLAN.md) §12，模拟器 20/20）。真车 2026-11-30：架空巡航通过；避障 3/3 在纸箱前停住（1 次转向后碰到底部悬空的书柜）；演示找人偶 4 轮到达。
@@ -91,7 +91,7 @@
 |---|---|
 | 控制台启动到检测器就绪 | 约 2 s（以前偶尔 63 s：ultralytics 离线查 DNS 等超时，已设 `YOLO_OFFLINE=1`） |
 | 旧演示直线一段（`--leg 3`；12-01 起换成扩展方形） | 约 19.5 s 掉头一次（估 18 s），转 135°，左右交替 |
-| 人偶停车 | 超声波 10 cm 或框占满画面后再走 4 小步（`config/targets.json` 的 `arrive_cm` / `final_steps`）；碰到就把 `final_steps` 改 3 |
+| 人偶停车 | 超声波 10 cm 或框占满画面后再走 4 小步（`config/targets.json` 的 `arrive_cm` / `final_steps`）；碰到就把 `final_steps` 改 3；太近看不清时最多盲走 6 步（`approach_blind_steps`），盲走时碰到就把它调小 |
 | 烧录 | 3~5 min（arduino-cli 启动 + 编译 2~4 min，写入 20~40 s）；串口号会变，用 `PORT=$(ls /dev/cu.wchusbserial* \| head -1)` |
 
 （11-30 的旧演示：巡航直线约 3 m 掉头再偏 45°、看到人偶交给巡检、原地扫 8 s 没锁定就回巡航。12-01 起换成上面 find.py 的三个阶段；靠近途中跟丢先后退 0.3 s 再扫（D-034）保留。）
@@ -160,6 +160,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 6. **靠近**：一小步一小步前进，**每步都重新检测**，偏差超过 8° 先原地修正。
    瓶子：框高占画面 85%（约 25~30 cm）停车。
    人偶：按框高判断远近；框高**连续 2 帧 ≥ 95%** 就算到了，再直走 4 小步停车（`final_steps`）——人偶腿细，超声波常测不到，不能只靠它；超声波到达距离 10 cm 兜底（到达闸门开着时固件 15 cm 急停让位）。太近看不清时盲走几步，走完且之前的框已经够大，也算到达。
+   很近之后突然小一截的框（比上一个框小到 70% 以下，`close_shrink`）当没看到、接着盲走，不按它改迈大步（11-30 17:54 就是这样冲到人偶腿上的，D-042）。
    很近时（框高 ≥ 85%）检测框中心会乱跳，方向按最近 3 帧的中位数修正，门槛放宽一半，不再每帧来回扭。
    想再近：`config/targets.json` 里 `mannequin` 的 `final_steps` 加 1（每步约 4 cm）；想远：减 1 或把 `arrive_box_h` 调小。超声波 `arrive_cm` 现在是 10（11-30 改，固件急停已让位）。
 7. **丢失**：跟踪中 1.5 s 没看到目标 → 舵机在预计方位附近重扫。
@@ -193,6 +194,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | `Commands are not reaching the car` | 指令发不出去（WiFi 断了），巡检已停 |
 | `Target fills 97% of the frame` | 人偶视觉到达（框高连续 2 帧够了） |
 | `Almost there, 4 short step(s) to go` | 视觉到达后直走最后几小步，不再看框 |
+| `Ignored a box at 53% of the last size: …` | 已经很近，又来一个小一截的框（只框到一部分或误检）：不当真，接着小步走（D-042） |
 | `Arrived: too close to see, crept the last steps` | 太近看不清，盲走几步走完，算到达 |
 | `Arrived: …` | 到达停车 |
 
@@ -203,7 +205,8 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | 一直扫、找不到 | 目标太远（> 1.2 m）、检测不到（装膜后的人偶） | 拉近到 0.5~1 m；人偶装膜时用 `mannequin-cv` |
 | 对准时反复「lost」 | 检测时有时无，或转速和标定差太多 | 看 `Turn rate`；离 1 很远就 `--calibrate` 重新标定 |
 | 对准后车头仍偏 | 舵机中心不对 | 控制台调舵机到正对车头，点 Set center |
-| 停得太远/太近 | 靠近参数不适合这个目标 | 改 `config/targets.json` 里该目标的 `patrol`（`arrive_cm`、`arrive_box_h`、`far_size`、`close_size`） |
+| 停得太远/太近 | 靠近参数不适合这个目标 | 改 `config/targets.json` 里该目标的 `patrol`（`arrive_cm`、`arrive_box_h`、`far_size`、`close_size`、`final_steps`、`approach_blind_steps`） |
+| 贴近后还往前蹭、碰到人偶 | 看不清时会盲走（人偶最多 6 步 × 250 ms），超声波测不到细腿就不会提前停 | 先看复盘 `keys.jpg` 最后几张，确认是盲走那几步碰的；再在 `config/targets.json` 的 `mannequin` → `patrol` 加 `"approach_blind_steps": <更小的数>` |
 | Preflight Firmware ✗、面板很久才更新 | 指令发不出去（电脑离开了小车热点、流量被代理接走） | WiFi 连回 `Yahboom_ESP32_WIFI`；`route -n get 192.168.4.1` 应是 `en0` |
 | 脚本说 `发往小车的流量走 utun…（代理 TUN）` | 电脑离开了小车热点（自动连回了常用 WiFi），流量被 FlClash TUN 接走 | 关掉常用 WiFi 的「自动加入」，连回小车热点再运行；连着热点还是 `utun…` 才需要退出 FlClash |
 | 车身转的角度明显不够（「90°」只有 70° 左右） | 电量低，转速变慢（11-30 晚只有标定值的 0.78 倍） | 充电；`find.py --calibrate` 重新标定转速 |
@@ -227,6 +230,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
   ```bash
   cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py --all
   ```
+- 复盘（录像 + 运行记录对齐，出拼图、时间线、数字）：`tools/replay.py all`，见第 2 节「跑完复盘」。
 - 录像在 `captures/recordings/`（转 mp4：`ffmpeg -i x.avi -c:v libx264 -pix_fmt yuv420p x.mp4`，放 `captures/recordings/mp4/`）。
 - **每次实验都要在项目全过程页留痕**：`docs/history/index.html` 底部的 `RUNS`（真车运行）和 `EVENTS`（时间线）各加一条，
   然后 `./tools/publish_history.sh` 发布到 <https://search-car-demo.vercel.app/history/>。不会改的话，测完告诉 Claude「测完了」。
@@ -234,6 +238,6 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 ## 已知限制
 - **旧巡检只适合空场地**：不认识障碍物（只有固件超声波急停，细腿常测不到）；有障碍物用 `find.py --stage 3`（固件 v3 避障：11-30 真车 3/3；stage 3 本身真车未测）。
 - 真车只验证了瓶子在车前方 −27°~−8° 的情况；**目标在侧面 70°~90°**（上次失败的场景）还没在真车上验证。12-01 对准改为摄像头跟着目标、出画先转摄像头（模拟器里侧面目标不再丢），真车未测。
-- 人偶（装膜）：11-26 真车 8 轮 3 轮到达，11-30 演示 4 轮到达。贴近时检测框忽宽忽窄、中心乱跳，车会来回修正；人偶腿细，超声波可能测不到，出现过框占满画面还在往前走（2026-11-26 19:27 第 2 轮；11-27 已加视觉到达，用那一轮的真实检测框回放：转 1 次、第 17 帧判到达，修后未上真车），旁边看着随时准备 Ctrl+C。不装膜的 `mannequin` 没上真车；空场误检没测。
+- 人偶（装膜）：11-26 真车 8 轮 3 轮到达，11-30 演示 4 轮到达。贴近时检测框忽宽忽窄、中心乱跳，车会来回修正；人偶腿细，超声波可能测不到，出现过框占满画面还在往前走（2026-11-26 19:27 第 2 轮；11-27 已加视觉到达，用那一轮的真实检测框回放：转 1 次、第 17 帧判到达，修后未上真车），旁边看着随时准备 Ctrl+C。11-30 17:54 贴近后被一个低置信度小框带偏、改迈大步冲到腿上（复盘查出），12-01 已修（D-042），真车未测。不装膜的 `mannequin` 没上真车；空场误检没测。
 - 预训练模型认的是「任何瓶子 / 任何人」，旁边有别的瓶子或人可能被当成目标。
 - 瓶子窄，超声波可能测不到，瓶子主要靠画面里框的高度判断到达；固件 15 cm 急停兜底。

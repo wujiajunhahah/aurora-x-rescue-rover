@@ -52,7 +52,7 @@ arduino-cli core install arduino:avr
 
 ## 5. 固定参数的实时双画面对照
 
-电脑连接 `Yahboom_ESP32_WIFI` 并关闭代理 TUN 后，在项目根目录运行：
+电脑连接 `Yahboom_ESP32_WIFI` 后（FlClash 开着没关系，先关掉常用 WiFi 的自动加入），在项目根目录运行：
 
 ```bash
 .venv/bin/python tools/preview_live_compare.py

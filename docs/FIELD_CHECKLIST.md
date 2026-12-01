@@ -1,15 +1,15 @@
 # 现场清单：出发前 / 到现场 / 回来（一页）
 
 细节和排错见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)；这一页只管「别漏东西」。
-所有命令都在仓库目录里跑：`cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"`。
+命令都写了完整路径，在哪个目录都能跑；一次复制一条（zsh 不认命令后面的 `#` 注释）。
 
-## 1. 出发前（有网时，约 5 分钟）
+## 1. 出发前（有网时，约 6 分钟）
 ```bash
-../.venv/bin/python tools/ready_check.py
+"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/ready_check.py"
 ```
 它在 macOS 断网沙盒里（除本机外不能外连、代理变量清空）检查：Python 依赖、4 个目标的检测模型离线加载和推理、
 控制台 + 真检测器 + 网页、方案 D 全流程模拟演练、固件 v3 离线编译、磁盘空间。**全绿 = 现场不需要任何下载。**
-2026-11-29 实测全绿（记录 `captures/ready/`）；12-01 起还会用模拟器把找人偶三个阶段各跑一轮（约 3.5 min）。
+2026-12-02 实测全绿（约 6 min，记录 `captures/ready/ready_20261202_000503.txt`）；其中用模拟器把找人偶三个阶段各跑一轮（约 3 min）。
 
 **要带的东西**（软件之外，脚本查不了）：
 - [ ] 小车（电池充满）、木质人偶、模糊膜
@@ -23,13 +23,26 @@
 2. 小车摄像头串口线插好、电池打开（RGB 灯白色），电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
 3. 自检（车不会动；只做一次 WebSocket 握手，不发指令）：
    ```bash
-   ../.venv/bin/python tools/ready_check.py --car
+   "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/ready_check.py" --car
    ```
    查：发往小车的流量不走代理 TUN、视频流真有画面、控制通道能握手、USB 串口。
-4. 找人偶（第 3 节第一行）：充完电第一次 `find.py --stage 1 --calibrate`，跑稳了换 `--stage 2`、`--stage 3`。
+4. 找人偶，按顺序（`field_run.sh` 包一层：每秒记网络状态，出问题能还原；回车一轮、q 结束、Ctrl+C 急停）：
+   充完电第一次，先标定转速再原地找：
+   ```bash
+   "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 1 --calibrate
+   ```
+   原地找几轮都到了，换走着找：
+   ```bash
+   "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 2
+   ```
+   摆上障碍物（纸箱），换避障找：
+   ```bash
+   "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 3
+   ```
+   每轮跑完如实答：真到了没有、车头离人偶几 cm（卷尺量）、stage 3 碰了几次。
    固件 v3 11-30 已烧好，现场不用再烧。要单独测避障 / 虚拟墙（每步开始前会说明怎么摆、要你确认安全；回车开始 / s 跳过 / q 结束；**Ctrl+C = 急停**）：
    ```bash
-   ../.venv/bin/python tools/offline_session.py --steps lifted,avoid
+   "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/offline_session.py" --steps lifted,avoid
    ```
    全套顺序：环境 → 烧录固件 v3（会提示拔摄像头串口线、车轮架空；上传由你在终端输入 yes 确认）+ USB 测胶带对比度
    → 架空试巡航 → 超声波避障 ×3 → 虚拟墙 ×3 → 3×3 m 找人偶 ×5 → 旧巡检基线 ×1。
@@ -53,5 +66,8 @@
 
 ## 4. 回来（有网时）
 找人偶每轮一行在 `captures/experiments/LOG.md`（实验总表），详细记录在 `captures/sessions/find_s<阶段>_<时间>/`；方案 D 测试在 `captures/sessions/offline_<时间>/`（`report.md` 带验收判定）。
-复盘（每轮出拼图、时间线和数字，在 `captures/replays/`）：`../.venv/bin/python tools/replay.py all`。
+复盘（不用网；每轮出拼图、时间线和数字，在 `captures/replays/`）：
+```bash
+"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/replay.py" all
+```
 告诉 Claude「看实验总表」或「测完了」，它会先复盘、再读这些记录，更新历史页和项目状态。录像不入库。

@@ -78,7 +78,7 @@ $env:PYTHONPATH = "src"
 
 ### 真实摄像头双画面
 
-电脑连接`Yahboom_ESP32_WIFI`，关掉代理TUN，镜头摆正后运行。
+电脑连接`Yahboom_ESP32_WIFI`（FlClash 开着没关系，先关掉常用 WiFi 的自动加入），镜头摆正后运行。
 
 ```bash
 .venv/bin/python tools/preview_live_compare.py
