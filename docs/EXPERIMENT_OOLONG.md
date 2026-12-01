@@ -1,17 +1,17 @@
 # 操作手册：小车自己找到目标并停在它面前（乌龙茶瓶 / 人偶）
 
-流程：扫描 → 确认 →（转向没标定过才做）转向自检 → 对准 → 靠近 → 停车。全程静音（固件默认静音，控制台每 5 s 重发 `$S0#`）。
+流程：扫描 → 确认 →（转向没标定过才做）转向自检 → 对准 → 靠近 → 停车。默认开声音、最大音量（控制台每 5 s 发 `$S10#`；`--mute` 静音，网页有音量滑块；固件开机静音，直到控制台连上）。
 **离线运行**：电脑只连小车热点，不需要外网（出发前用 `tools/ready_check.py` 在断网沙盒里验过，2026-11-29 全绿）。
 **车上已是固件 v3**（2026-11-30 17:2x 最后一次烧录：人偶停车 10 cm、靠近时急停让位、灯光加亮、音量 1~10）：旧巡检和方案 D 都直接能用，现场不用再烧。
 **出发前 / 到现场 / 回来的一页清单：[FIELD_CHECKLIST.md](FIELD_CHECKLIST.md)**（带什么、跑哪几条命令）。
 
-最后更新：2026-11-30 晚（演示真车 4 轮到达装膜人偶、掉头生效；检测器加载 63 s → 2 s；人偶停车 20 → 10 cm；每轮自动录像）。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）演示 11-30 **4 轮到达、0 碰撞**（13.3 / 28.3 / 7.4 / 16.3 s）；停车改到 10 cm 后还没上车量。
+最后更新：2026-12-01（找人偶收成 `find.py` 一个指令三个阶段，模拟器三阶段都到达，真车未测；FlClash 不用退）。2026-11-30 晚：演示真车 4 轮到达装膜人偶、掉头生效；检测器加载 63 s → 2 s；人偶停车 20 → 10 cm；每轮自动录像。**真车 3/3 找到乌龙茶瓶并停车**（8.1 / 28.7 / 25.9 s，对准后车头偏差 ≤ 4°）；人偶（装膜）演示 11-30 **4 轮到达、0 碰撞**（13.3 / 28.3 / 7.4 / 16.3 s）；停车改到 10 cm 后还没上车量。
 
 > **旧巡检（`real_car_session.py`）只能在空场地用**：不认识障碍物（会撞桌腿、椅子），先清出约 2 m × 2 m 的空地。
-> 有障碍物的 3×3 m 搜索用**方案 D**（`offline_session.py`：固件 v3 超声波避障 + 胶带虚拟墙，[NAVIGATION_PLAN.md](NAVIGATION_PLAN.md) §12），模拟器 20/20。真车 2026-11-30：架空巡航通过；避障 3/3 在纸箱前停住（1 次转向后碰到底部悬空的书柜）；演示找人偶 4 轮到达。
+> 有障碍物的 3×3 m 搜索用 **`find.py --stage 3`**（12-01 起；走的那段就是方案 D 的固件 v3 超声波避障巡航，[NAVIGATION_PLAN.md](NAVIGATION_PLAN.md) §12，模拟器 20/20）。真车 2026-11-30：架空巡航通过；避障 3/3 在纸箱前停住（1 次转向后碰到底部悬空的书柜）；演示找人偶 4 轮到达。
 > **不贴胶带**就加 `--wall 0`（= 方案 B：超声波 + 卡住兜底）。模拟器里 B 只有 11/20 找到、会开出框很远 → 场地四周必须用墙 / 纸箱围住。
 
-**最快上手**：退出 FlClash → WiFi 连 `Yahboom_ESP32_WIFI` → `tools/ready_check.py --car` 全绿 → 复制第 2 节的一条命令 → 按回车开始。
+**最快上手**：WiFi 连 `Yahboom_ESP32_WIFI`（FlClash 开着没关系）→ `tools/ready_check.py --car` 全绿 → 复制第 2 节的 `find.py` 命令 → 按回车开始。
 
 ## 0. 选目标
 目标都定义在 `config/targets.json`（模型、类别、增强、靠近参数），启动时用 `--target <名字>` 选：
@@ -21,7 +21,7 @@
 | `bottle` | 乌龙茶瓶（任何瓶子） | YOLO26n 预训练 bottle 类 | **真车 3/3 到达** |
 | `mannequin` | 木质人偶，**不装模糊膜** | YOLO26n 预训练 person 类 | 未上真车 |
 | `person` | 真人 | YOLO26n 预训练 person 类 | 未上真车 |
-| `mannequin-cv` | 木质人偶，**装模糊膜** | 振轩的增强预设（局部归一化 + 缩放补边）+ person 类，约 20 ms/帧 | **真车 8 轮 3 轮到达**（12.3 / 9.4 / 48.8 s）；贴近时框会跳、超声波可能测不到细腿，见「已知限制」 |
+| `mannequin-cv` | 木质人偶，**装模糊膜** | 振轩的增强预设（局部归一化 + 缩放补边）+ person 类，约 20 ms/帧 | **11-26 真车 8 轮 3 轮到达**（12.3 / 9.4 / 48.8 s）；**11-30 演示 4 轮到达**（13.3 / 28.3 / 7.4 / 16.3 s）；贴近时框会跳、超声波可能测不到细腿，见「已知限制」 |
 
 换人偶建议按顺序：先不装膜跑 `mannequin`（确认搜索、靠近、停车距离），再装膜跑 `mannequin-cv`（确认增强）。
 这样失败时分得清是搜索的问题还是检测的问题。
@@ -32,7 +32,7 @@
   **人偶不要一开始就放得太近**（占满画面高度时，装膜增强后几乎检不到，2026-11-26 19:21 就是这样：看到一眼就丢了），放 0.6~1 m。
 - 摄像头串口线插回 J19，打开电池开关，RGB 灯应为**白色**（红色 = 误进红外模式，断电重开，开机 5 秒内别碰按键）。
 - 电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
-- **彻底退出 FlClash**：菜单栏 FlClash 图标 → 退出（只关「系统代理」不够，TUN 模式还会截获发往小车的流量，指令超时、停车晚几秒）。没退出时脚本会报 `发往小车的流量走 utun4（代理 TUN）`，控制台会拒绝开始巡检（2026-11-26 18:58 就被这样拦下过一次）。检查方法，输出里 `interface:` 应该是 `en0`，不是 `utun…`：
+- **FlClash 开着没关系**（2026-11-30 每秒网络记录：连着小车热点时，发往小车的流量照常走 `en0`；被 TUN 截获都发生在电脑**离开**小车热点之后，因为热点没外网，macOS 会自动连回常用 WiFi）。所以先在 WiFi 设置里关掉常用 WiFi 的「自动加入」。流量真被截获时脚本会报 `发往小车的流量走 utun…（代理 TUN）`，控制台会拒绝开始巡检（指令超时会让停车晚几秒）。检查方法，输出里 `interface:` 应该是 `en0`，不是 `utun…`：
   ```bash
   route -n get 192.168.4.1
   ```
@@ -65,34 +65,34 @@
 ```bash
 "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"
 ```
-演示：巡航避障 + 找人偶（回车开下一轮，q 结束；每轮最多 3 min；默认不贴胶带，贴了加 `--wall 150`）：
-```bash
-"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/demo.py"
-```
-记录：点动在 `captures/sessions/wheels_<时间>/`，演示在 `captures/sessions/offline_<时间>/`（`report.md` 每轮一行 + 画面 + 事件 + 控制台日志）。
+旧的演示入口 `tools/demo.py` 现在就是 `find.py --stage 3`（参数一样；贴了胶带加 `--wall 150`）。
+记录：点动在 `captures/sessions/wheels_<时间>/`；find.py 在 `captures/sessions/find_s<阶段>_<时间>/<第几轮>/`（画面、`events.txt`；控制台日志在上一层 `console_stdout.txt`），每轮一行进 `captures/experiments/LOG.md`。
 
-**推荐用 `scripts/field_run.sh` 包一层跑**（每秒记一次 FlClash / WiFi / 路由 / 控制台，出问题 Claude 能还原）：
+**推荐用 `scripts/field_run.sh` 包一层跑**（每秒记一次 FlClash / WiFi / 路由 / 控制台，出问题 Claude 能还原）。第一个参数是 `tools/` 里的工具名，后面原样传给它（不写 = `demo.py` = `find.py --stage 3`）。找人偶：
 ```bash
-"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh"              # 演示
-"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" wheel_test.py # 点动
+"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 1
+```
+四轮点动：
+```bash
+"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" wheel_test.py
 ```
 记录在 `captures/field/<时间>/`（`terminal.txt` + `net.txt`）。
-**每轮自动记录**：开始就录像（`captures/recordings/rec_<时间>.avi`），`report.md` 每轮一行：看到人偶几秒、到没到、掉头几次、碰几次、视频文件名。跑完告诉 Claude「看 field 记录」，它会读记录、更新历史页。
+**每轮自动记录**：开始就录像（`captures/recordings/rec_<时间>.avi`），实验总表 `captures/experiments/LOG.md` 每轮一行：阶段、结果、用时、几秒看到、真到达没有、你的备注、视频文件名。跑完告诉 Claude「看实验总表」或「看 field 记录」，它会读记录、更新历史页。
 
 **几个数**（2026-11-30 真车）：
 | 项 | 值 |
 |---|---|
 | 控制台启动到检测器就绪 | 约 2 s（以前偶尔 63 s：ultralytics 离线查 DNS 等超时，已设 `YOLO_OFFLINE=1`） |
-| 直线一段（`--leg 3`） | 约 19.5 s 掉头一次（估 18 s），转 135°，左右交替 |
+| 旧演示直线一段（`--leg 3`；12-01 起换成扩展方形） | 约 19.5 s 掉头一次（估 18 s），转 135°，左右交替 |
 | 人偶停车 | 超声波 10 cm 或框占满画面后再走 4 小步（`config/targets.json` 的 `arrive_cm` / `final_steps`）；碰到就把 `final_steps` 改 3 |
 | 烧录 | 3~5 min（arduino-cli 启动 + 编译 2~4 min，写入 20~40 s）；串口号会变，用 `PORT=$(ls /dev/cu.wchusbserial* \| head -1)` |
 
-演示一轮：巡航（**直线约 3 m 就掉头再偏 45°**，左右交替，`--leg 3` 默认；`--leg 0` 关）→ 看到人偶交给巡检 → 原地扫 8 s 没锁定就回巡航边走边找 → 靠近途中跟丢先后退 0.3 s 再扫（D-034）。
+（11-30 的旧演示：巡航直线约 3 m 掉头再偏 45°、看到人偶交给巡检、原地扫 8 s 没锁定就回巡航。12-01 起换成上面 find.py 的三个阶段；靠近途中跟丢先后退 0.3 s 再扫（D-034）保留。）
 
 **跑不起来先查这三样**（2026-11-30 踩过；被截获其实都发生在电脑离开小车热点之后，先关常用 WiFi 的「自动加入」）：
 1. 只能有一个控制台：摄像头同时只给一个连接发画面。`run_console.sh` 或上次没退干净的控制台开着 → 新脚本「等画面」30 s 后失败。
    查：`pgrep -fl search_car.server`，有就 `kill -INT <PID>`（会先停车）。
-2. FlClash 会被重新打开：`pgrep -l FlClash` 要没有输出；「退出」菜单不灵就 `pkill -x FlClash; pkill -x FlClashCore`。
+2. 流量有没有被代理接走：`route -n get 192.168.4.1` 的 `interface:` 要是 `en0`。FlClash 开着没关系；是 `utun…` 多半是电脑离开了小车热点（看第 3 条）。
 3. 电脑会自动跳回别的 WiFi：`ifconfig en0 | grep "inet 192.168.4"` 要有输出。拔了摄像头线（烧录时）小车热点就没了。
 
 **方案 D 真车测试（扫地机式避障巡航 + 胶带虚拟墙，NAVIGATION_PLAN §12；不需要外网）**：
@@ -137,24 +137,24 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 
 1. 右上角 **Sensors → Preflight check**：前 5 项（Network、Camera、Commands、Firmware、Detector）全部打勾、显示 **READY**。
    Calibration 显示 `using saved values` 是正常的。
-2. **看舵机中心**：画面中心应正对车头。不正就用画面下方的舵机滑块调正，点 **Set center**（立即生效并保存；现在是 65°）。
+2. **看舵机中心**：画面中心应正对车头。不正就用画面下方的舵机滑块调正，点 **Set center**（立即生效并保存；现在是 72°）。
 3. 建议先点 Capture → **Record** 录像（成功的实验要留录像，见第 8 节）。
 4. 切到 Patrol，点 **Start**：直接开始搜索，不再先标定。需要重新标定时点 **Calibrate now**（车会原地左右小转几下）。
 
 **第一次跑新固件**：先把车垫起来让轮子悬空，点 Forward / Turn left / Turn right（各 0.2 s）确认方向对，再放回地面。
 
 ## 4. 正常过程
-1. **扫描**：车身不动，舵机依次停在 5 个角度（以舵机中心为基准，每隔 27°），每个角度等画面稳定后看几帧。
-2. **转身**：5 个角度都没看到，车身转约 120°；转身途中看到目标会立即刹车去确认。转完一圈没找到就接着找，直到按停止。
+1. **扫描**：车身不动，舵机依次停在几个角度，每个角度等画面稳定后看几帧（瓶子：5 个角度，以舵机中心为基准每隔 27°；人偶：4 个角度，对称 ±55°，每个 4 帧）。
+2. **转身**：几个角度都没看到，车身转一步（瓶子约 120°，人偶 90°）；转身途中看到目标会立即刹车去确认。转完一圈没找到就接着找，直到按停止（find.py 走着找时：扫满一整圈没找到就走下一段）。
 3. **确认**：看到候选就停下，8 帧内 3 帧检到才算确认。
 4. **转向自检**：只在转向没标定过时做（真车 `config/patrol.json` 有 `rotate_sign` 就跳过，省 1~2 s，也少一次跟丢的机会）。
-5. **对准**（D-020）：摄像头回正（画面中心 = 车头），车身**每步最多转 15°、转完看一眼**；目标暂时在画面外就继续朝它转；
-   目标在画面中央 ±6° 内、连续 2 帧看到，才算对准。
+5. **对准**（D-020、D-040）：车身**每步最多转 15°、转完看一眼**；摄像头跟着目标转一半（`align_follow` 0.5，目标在侧面也不容易出画）；目标暂时在画面外，先转摄像头去看，够不着再朝它转车身；
+   车头对着目标 ±6° 内、连续 2 帧看到，才算对准，然后摄像头回正。
 6. **靠近**：一小步一小步前进，**每步都重新检测**，偏差超过 8° 先原地修正。
    瓶子：框高占画面 85%（约 25~30 cm）停车。
-   人偶：按框高判断远近；框高**连续 2 帧 ≥ 95%** 就算到了，再直走 2 小步（约 8 cm）停车——人偶腿细，超声波常测不到，不能只靠它；超声波 20 cm、固件 15 cm 急停仍兜底。
+   人偶：按框高判断远近；框高**连续 2 帧 ≥ 95%** 就算到了，再直走 4 小步停车（`final_steps`）——人偶腿细，超声波常测不到，不能只靠它；超声波到达距离 10 cm 兜底（到达闸门开着时固件 15 cm 急停让位）。太近看不清时盲走几步，走完且之前的框已经够大，也算到达。
    很近时（框高 ≥ 85%）检测框中心会乱跳，方向按最近 3 帧的中位数修正，门槛放宽一半，不再每帧来回扭。
-   想再近：`config/targets.json` 里 `mannequin` 的 `final_steps` 加 1（每步约 4 cm）；想远：减 1 或把 `arrive_box_h` 调小。超声波 `arrive_cm` 不要小于 18。
+   想再近：`config/targets.json` 里 `mannequin` 的 `final_steps` 加 1（每步约 4 cm）；想远：减 1 或把 `arrive_box_h` 调小。超声波 `arrive_cm` 现在是 10（11-30 改，固件急停已让位）。
 7. **丢失**：跟踪中 1.5 s 没看到目标 → 舵机在预计方位附近重扫。
 8. **保护停止**：指令连续 3 次发不出去（WiFi 断了）→ 自动停止巡检。
 
@@ -171,7 +171,8 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | `Turn direction OK (target moved +11 deg)` | 转向自检通过；`was reversed, corrected` = 方向接反已纠正 |
 | `Turn rate x0.88 vs calibration` | 实际转速是标定值的几倍，**0.7~1.3 都正常**（对准会边转边修正）；慢于 0.5 倍的读数会被当成测错丢掉 |
 | `Target at +40 deg, turning +15 (step 2)` | 对准中：画面里看到目标在 +40°，这步转 +15° |
-| `Out of view, expected at +66 deg, turning +15` | 目标暂时在画面外（舵机回正后看不到），按预计方位接着转 |
+| `Out of view, looking at +66 deg` | 目标暂时在画面外，先把摄像头转过去看，车身不动（D-040） |
+| `Out of view, expected at +66 deg, turning +15` | 目标在画面外、摄像头也够不着，按预计方位转车身 |
 | `Target is at +16 deg, not +96 as expected` | 预计方位错了，但画面里稳稳看到目标：以画面为准 |
 | `Lost it: looking where it was last seen, view 1/5` | 跟丢后，舵机先在最后看到的方向附近找，找不到才转身 |
 | `Facing the target (-4 deg)` | 对准完成，开始靠近 |
@@ -179,10 +180,13 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | `Target lost while aligning` / `while approaching` | 1.5 s 没看到目标，回附近重扫 |
 | `Target spotted while turning, stopped` | 转身途中发现目标并刹车 |
 | `No target in a full sweep, searching again` | 转完一圈没找到，继续找 |
+| `Scanned all directions 1x, no target` | find.py 走着找：这个地方扫满一整圈没有，走下一段 |
+| `target seen while moving (2 frames, conf 0.67) -> stop and scan here` | find.py 走的途中两个不同的帧都看到，停下在这里扫 |
 | `Car did not seem to turn` / `The car is not turning…` | 车身没转：轮子架空、没电或指令没送到 |
 | `Commands are not reaching the car` | 指令发不出去（WiFi 断了），巡检已停 |
 | `Target fills 97% of the frame` | 人偶视觉到达（框高连续 2 帧够了） |
-| `Almost there, 2 short step(s) to go` | 视觉到达后直走最后几小步，不再看框 |
+| `Almost there, 4 short step(s) to go` | 视觉到达后直走最后几小步，不再看框 |
+| `Arrived: too close to see, crept the last steps` | 太近看不清，盲走几步走完，算到达 |
 | `Arrived: …` | 到达停车 |
 
 ## 6. 常见问题
@@ -193,8 +197,9 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | 对准时反复「lost」 | 检测时有时无，或转速和标定差太多 | 看 `Turn rate`；离 1 很远就 `--calibrate` 重新标定 |
 | 对准后车头仍偏 | 舵机中心不对 | 控制台调舵机到正对车头，点 Set center |
 | 停得太远/太近 | 靠近参数不适合这个目标 | 改 `config/targets.json` 里该目标的 `patrol`（`arrive_cm`、`arrive_box_h`、`far_size`、`close_size`） |
-| Preflight Firmware ✗、面板很久才更新 | 指令发不出去（代理 TUN、热点断了） | 退出 FlClash，确认连着小车热点 |
-| 脚本说 `发往小车的流量走 utun…（代理 TUN）` | FlClash 的 TUN 模式还开着 | 菜单栏 FlClash → 退出，再运行；用第 1 节的 `route` 命令确认是 `en0` |
+| Preflight Firmware ✗、面板很久才更新 | 指令发不出去（电脑离开了小车热点、流量被代理接走） | WiFi 连回 `Yahboom_ESP32_WIFI`；`route -n get 192.168.4.1` 应是 `en0` |
+| 脚本说 `发往小车的流量走 utun…（代理 TUN）` | 电脑离开了小车热点（自动连回了常用 WiFi），流量被 FlClash TUN 接走 | 关掉常用 WiFi 的「自动加入」，连回小车热点再运行；连着热点还是 `utun…` 才需要退出 FlClash |
+| 车身转的角度明显不够（「90°」只有 70° 左右） | 电量低，转速变慢（11-30 晚只有标定值的 0.78 倍） | 充电；`find.py --calibrate` 重新标定转速 |
 | 报 `unrecognized arguments: # …` | 复制命令时带上了 `#` 注释（zsh 当成参数） | 只复制命令本身，一次一条 |
 | 脚本说 `控制台拒绝开始：emergency stop is active` | 急停没松开 | 控制台里松开 E-STOP |
 | 脚本说 `检测模型没加载好` | 模型文件缺失或加载失败 | 看 `captures/sessions/<时间>/console_stdout.txt` |
@@ -220,8 +225,8 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
   然后 `./tools/publish_history.sh` 发布到 <https://search-car-demo.vercel.app/history/>。不会改的话，测完告诉 Claude「测完了」。
 
 ## 已知限制
-- **旧巡检只适合空场地**：不认识障碍物（只有固件超声波急停，细腿常测不到）；有障碍物用方案 D（固件 v3，真车未测）。
-- 真车只验证了瓶子在车前方 −27°~−8° 的情况；**目标在侧面 70°~90°**（上次失败的场景）还没在真车上验证。
-- 人偶（装膜）：真车 8 轮 3 轮到达。贴近时检测框忽宽忽窄、中心乱跳，车会来回修正；人偶腿细，超声波可能测不到，出现过框占满画面还在往前走（2026-11-26 19:27 第 2 轮；11-27 已加视觉到达，用那一轮的真实检测框回放：转 1 次、第 17 帧判到达，修后未上真车），旁边看着随时准备 Ctrl+C。不装膜的 `mannequin` 没上真车；空场误检没测。
+- **旧巡检只适合空场地**：不认识障碍物（只有固件超声波急停，细腿常测不到）；有障碍物用 `find.py --stage 3`（固件 v3 避障：11-30 真车 3/3；stage 3 本身真车未测）。
+- 真车只验证了瓶子在车前方 −27°~−8° 的情况；**目标在侧面 70°~90°**（上次失败的场景）还没在真车上验证。12-01 对准改为摄像头跟着目标、出画先转摄像头（模拟器里侧面目标不再丢），真车未测。
+- 人偶（装膜）：11-26 真车 8 轮 3 轮到达，11-30 演示 4 轮到达。贴近时检测框忽宽忽窄、中心乱跳，车会来回修正；人偶腿细，超声波可能测不到，出现过框占满画面还在往前走（2026-11-26 19:27 第 2 轮；11-27 已加视觉到达，用那一轮的真实检测框回放：转 1 次、第 17 帧判到达，修后未上真车），旁边看着随时准备 Ctrl+C。不装膜的 `mannequin` 没上真车；空场误检没测。
 - 预训练模型认的是「任何瓶子 / 任何人」，旁边有别的瓶子或人可能被当成目标。
 - 瓶子窄，超声波可能测不到，瓶子主要靠画面里框的高度判断到达；固件 15 cm 急停兜底。

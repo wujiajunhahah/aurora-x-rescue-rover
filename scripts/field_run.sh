@@ -1,6 +1,7 @@
 #!/bin/bash
 # 现场一条命令：跑演示（或别的工具），同时每秒记录网络状态，事后 Claude 能还原发生了什么。
-#   ./scripts/field_run.sh                 # 演示 demo.py
+#   ./scripts/field_run.sh                 # 演示 demo.py（= find.py --stage 3）
+#   ./scripts/field_run.sh find.py --stage 1   # 找人偶，原地找
 #   ./scripts/field_run.sh wheel_test.py   # 四轮点动
 #   ./scripts/field_run.sh demo.py --wall 150
 # 记录：captures/field/<时间>/  terminal.txt（终端全部输出） net.txt（每秒：FlClash、WiFi IP、路由、控制台）

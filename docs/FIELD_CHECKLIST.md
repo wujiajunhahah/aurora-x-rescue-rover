@@ -9,7 +9,7 @@
 ```
 它在 macOS 断网沙盒里（除本机外不能外连、代理变量清空）检查：Python 依赖、4 个目标的检测模型离线加载和推理、
 控制台 + 真检测器 + 网页、方案 D 全流程模拟演练、固件 v3 离线编译、磁盘空间。**全绿 = 现场不需要任何下载。**
-2026-11-29 实测全绿（记录 `captures/ready/`）。
+2026-11-29 实测全绿（记录 `captures/ready/`）；12-01 起还会用模拟器把找人偶三个阶段各跑一轮（约 3.5 min）。
 
 **要带的东西**（软件之外，脚本查不了）：
 - [ ] 小车（电池充满）、木质人偶、模糊膜
@@ -19,20 +19,20 @@
 - [ ] 电脑充电器
 
 ## 2. 到现场
-1. **彻底退出 FlClash**（菜单栏图标 → 退出；只关系统代理不够）。
+1. FlClash 开着没关系；**关掉常用 WiFi 的「自动加入」**（小车热点没外网，macOS 会自动跳回常用 WiFi，那时流量才会被代理接走）。
 2. 小车摄像头串口线插好、电池打开（RGB 灯白色），电脑 WiFi 连 `Yahboom_ESP32_WIFI`。
 3. 自检（车不会动；只做一次 WebSocket 握手，不发指令）：
    ```bash
    ../.venv/bin/python tools/ready_check.py --car
    ```
    查：发往小车的流量不走代理 TUN、视频流真有画面、控制通道能握手、USB 串口。
-4. 一键测试（每步开始前会说明怎么摆、要你确认安全；回车开始 / s 跳过 / q 结束；**Ctrl+C = 急停**）：
+4. 找人偶（第 3 节第一行）：充完电第一次 `find.py --stage 1 --calibrate`，跑稳了换 `--stage 2`、`--stage 3`。
+   固件 v3 11-30 已烧好，现场不用再烧。要单独测避障 / 虚拟墙（每步开始前会说明怎么摆、要你确认安全；回车开始 / s 跳过 / q 结束；**Ctrl+C = 急停**）：
    ```bash
-   ../.venv/bin/python tools/offline_session.py
+   ../.venv/bin/python tools/offline_session.py --steps lifted,avoid
    ```
-   顺序：环境 → **烧录固件 v3**（会提示拔摄像头串口线、车轮架空；上传由你在终端输入 yes 确认）+ USB 测胶带对比度
+   全套顺序：环境 → 烧录固件 v3（会提示拔摄像头串口线、车轮架空；上传由你在终端输入 yes 确认）+ USB 测胶带对比度
    → 架空试巡航 → 超声波避障 ×3 → 虚拟墙 ×3 → 3×3 m 找人偶 ×5 → 旧巡检基线 ×1。
-   时间不够就只跑一部分：`--steps firmware,lifted,avoid`。
 
 随时停车：终端 Ctrl+C / 控制台 E-STOP / 最后手段关电池开关。
 
@@ -50,5 +50,5 @@
 线上版 https://search-car-demo.vercel.app/history/ 要网；本地版内容一样（视频从 `captures/recordings/mp4/` 读）。
 
 ## 4. 回来（有网时）
-记录都在 `captures/sessions/offline_<时间>/`（`report.md` 带验收判定）。告诉 Claude「测完了」，它会读这个文件夹、
-更新历史页和项目状态。录像不入库。
+找人偶每轮一行在 `captures/experiments/LOG.md`（实验总表），详细记录在 `captures/sessions/find_s<阶段>_<时间>/`；方案 D 测试在 `captures/sessions/offline_<时间>/`（`report.md` 带验收判定）。
+告诉 Claude「看实验总表」或「测完了」，它会读这些记录、更新历史页和项目状态。录像不入库。

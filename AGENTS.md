@@ -31,9 +31,12 @@
 - 视频：`http://192.168.4.1:81/stream`（MJPEG，实测 320×240，约 6.6 帧/秒）
 - 控制：`ws://192.168.4.1:2080/ws`，每条指令新建连接、发送、关闭
 - 指令：`$1,0,0,0#` 前进 · `$2` 后退 · `$3` 左移 · `$4` 右移 · `$5` 左旋 · `$6` 右旋 · `$7` 停止（编码见 `src/search_car/protocol.py`）
-- 电脑要连摄像头热点 `Yahboom_ESP32_WIFI`（无外网）；开着代理软件的 TUN 模式会截获发往 192.168.4.1 的连接，测试前关掉
-- 官方固件没有超时停车和测距；本项目固件 v2 已加并烧录（脉冲计时、超时停车、超声波急停）；小车**没有传感器数据回传**
+- 电脑要连摄像头热点 `Yahboom_ESP32_WIFI`（无外网）。**FlClash 开着没关系，不要替用户退出它**：连着小车热点时，发往 192.168.4.1 的流量照常走 `en0`；被代理 TUN 截获都发生在电脑离开小车热点之后（热点没外网，macOS 会自动连回常用 WiFi；2026-11-30 每秒网络记录复现）。先关常用 WiFi 的「自动加入」；`route -n get 192.168.4.1` 应是 `en0`，走 `utun…` 时控制台拒绝巡检
+- 官方固件没有超时停车和测距；本项目**固件 v3**（2026-11-30 烧录）：脉冲计时、超时停车、超声波急停（到达闸门开着时让位给到达距离）、避障巡航 `$M`、虚拟墙 `$V`、音量 `$S0~10`。WiFi 下小车**没有传感器数据回传**，`$T` 遥测只能拔摄像头线经 USB 看；开机前 5 s 是模式选择窗口，不收指令
+- 摄像头同时只给**一个**连接发画面：上次没退干净的控制台（`pgrep -fl search_car.server`）会让新的等不到画面
+- 每次真车搜索自动录像，并在 `captures/experiments/LOG.md` 记一行（`src/search_car/explog.py`；模拟器不记）。用户说「看实验总表」就读它
 - 巡检设计与参数：`docs/PATROL.md`；改巡检逻辑后必须跑 `pytest tests/test_patrol.py`（仿真成功率断言）
+- 找人偶的编排在 `src/search_car/roam.py`（只经控制台 HTTP，不碰巡检内部，D-040）；改它后跑 `pytest tests/test_roam.py` 和 `tools/find.py --mock --yes --stage 1/2/3`
 - 有障碍物场地的导航：`docs/NAVIGATION_PLAN.md`、`src/search_car/nav/`；改导航后跑 `pytest tests/test_nav.py` 和 `tools/nav_eval.py`（20 个随机办公室，对比成功率、用时、碰撞）
 - 换目标 / 模型 / 增强只改 `config/targets.json`（接口见 `docs/VISION_INTERFACE.md` §5），不要在巡检里写死目标
 - 声光提示：`docs/SIGNALS.md`；「到达」只能在真正到达时触发（D-007、D-012），改动时别破坏这个约束
@@ -44,13 +47,14 @@
 .venv/bin/pytest                   # 单元测试
 .venv/bin/ruff check .             # 静态检查
 ./scripts/build_firmware.sh        # 编译固件（arduino-cli 启动约 100 秒，属正常）
-PORT=/dev/cu.wchusbserial140 ./scripts/build_firmware.sh --upload   # 上传（先拔摄像头线！）
+PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload   # 上传（先拔摄像头线！串口号会变）
 ./scripts/run_console.sh --mock    # 手机/电脑控制台（模拟器）；真机去掉 --mock，见 docs/APP.md
 .venv/bin/python tools/calibrate_camera.py servo|rotate|detect   # 巡检标定（需控制台服务在跑）
 .venv/bin/python tools/run_report.py   # 真车运行记录报告（captures/runs/），改巡检前先看它
 .venv/bin/python tools/real_car_session.py --target bottle   # 一键真车测试（操作手册 docs/EXPERIMENT_OOLONG.md）
 .venv/bin/python tools/nav_eval.py   # 导航仿真评测
 .venv/bin/python tools/find.py --stage 1   # 找人偶：唯一的指令（1 原地找 / 2 走着找 / 3 避障找，逻辑在 src/search_car/roam.py）
+./scripts/run_search.sh                     # 同一套找人偶的网页版（Find the mannequin 面板：选阶段、Start、看状态）
 .venv/bin/python tools/offline_session.py   # 一键离线全测（方案 D，上车用；--mock --yes --quick 演练）
 .venv/bin/python tools/ready_check.py       # 出发前：断网沙盒里查软件全套；--car 到现场查网络/摄像头/串口（docs/FIELD_CHECKLIST.md）
 ```

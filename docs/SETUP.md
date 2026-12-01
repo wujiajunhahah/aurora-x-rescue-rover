@@ -25,13 +25,13 @@ arduino-cli core install arduino:avr
 2. Type-B 线连电脑，查串口：`ls /dev/cu.*`，Mac 上形如 `/dev/cu.wchusbserial140`（需 CH340 驱动）。
 3. 上传：
    ```bash
-   PORT=/dev/cu.wchusbserial140 ./scripts/build_firmware.sh --upload
+   PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload
    ```
 4. 断电，接回摄像头，再上电；等 5 秒，RGB 灯白色表示 WiFi 遥控模式。
 
 ## 3. 连接小车做电脑端测试
 1. 电脑连 WiFi `Yahboom_ESP32_WIFI`（无密码，无外网）；关闭家里网络的「自动加入」。
-2. 关闭代理软件的 TUN 模式；`ifconfig en0 | grep inet` 应看到 `192.168.4.x`。
+2. 代理软件（FlClash）开着没关系，但电脑要一直连着小车热点：`ifconfig en0 | grep inet` 应看到 `192.168.4.x`，`route -n get 192.168.4.1` 应是 `en0`（2026-11-30 查明，被截获都发生在电脑离开热点之后）。
 3. 只看视频时，启动摄像头预览：
    ```bash
    .venv/bin/python tools/preview_camera.py

@@ -20,7 +20,7 @@
 ```
 终端会打印手机要打开的地址（`http://<电脑IP>:8080`）。真实小车时：
 1. 电脑连 `Yahboom_ESP32_WIFI`，**手机也连同一个热点**（热点没有外网，页面是纯本地的）。
-2. 关掉代理软件的 TUN 模式；服务本身已经绕过环境变量里的代理。
+2. FlClash 开着没关系，但电脑要一直连着小车热点（热点没外网，macOS 会自动跳回常用 WiFi，那时流量才会被代理 TUN 截获）；服务本身已经绕过环境变量里的代理。
 3. 车轮架空，手放在电源开关上，再点摇杆。
 
 ## 界面
@@ -31,6 +31,18 @@
 - STOP：急停并**锁存**，再点一次才解除。
 - 键盘（电脑调试）：WASD 移动，Q/E 转，↑↓ 舵机，空格急停，Esc 释放。
 - 侧栏：Sensors / Capture（抓拍、录制 AVI 到 `captures/`）/ Log / Settings。
+- 音量：Sensors → Lights & sound 的 Volume 滑块（1~10，松手试听一声「found」）；默认开声音、最大音量，启动加 `--mute` 静音。
+
+## 找人偶（Find the mannequin 面板）
+```bash
+./scripts/run_search.sh
+```
+（= `run_console.sh --target mannequin-cv`；不连车加 `--mock`。）和 `tools/find.py` 是同一套逻辑（`src/search_car/roam.py`），网页只是换成按钮：
+- 选阶段：**1 · In place**（原地扫全）/ **2 · While moving**（扫完一整圈走一段，边走边扫）/ **3 · Avoid + search**（走的那段换固件避障巡航）。
+- **Move … m first leg**：阶段 2 / 3 扩展方形的第一段（默认 0.75 m）。
+- Start / Stop；急停中、检测器没就绪时拒绝开始。
+- 状态：Phase（在做什么）、Time、Seen at（几秒看到）、Spot（第几个地方，阶段 2 / 3 带转了几次）、Rounds（第几轮、实验总表第几行）；下面是最近的事件。
+- 每轮自动录像，记录在 `captures/sessions/web_<时间>/`；真车每轮一行进 `captures/experiments/LOG.md`（模拟器不记）。
 
 ## 安全设计
 - 手指按住期间每 140 ms 发一次心跳；松手、切后台、断线，服务端 400 ms 内发停车（连发 3 次）。
@@ -64,12 +76,11 @@
 异常规则在 `tools/run_report.py` 的 `ANOMALIES` 表里；发现新的问题模式就加一条，之后每份报告都会检查。
 
 ## 传感器面板
-小车目前**没有任何传感器数据回传**（官方固件没有）。真实小车下超声波、巡线、电量都显示「no data」，
+WiFi 下小车目前**没有传感器数据回传**（固件 v3 的 `$T` 遥测只走 USB 串口，摄像头线插着时收不到）。真实小车下超声波、巡线、电量都显示「no data」，
 只有链路延迟、视频帧率、舵机**指令角度**是真的。`--mock` 下的读数是模拟的，带 `SIM` 标记。
 固件加上遥测后，只需让 `App.status()` 的 `telemetry` 字段返回
 `{"ultrasonic_cm": .., "battery_v": .., "line": [l, m, r]}`，界面不用改。
 
-## 还没验证
-- 真实小车：WebSocket 控制、舵机转向方向、视频转发。服务端用 `http_no_proxy` 绕开了环境代理；
-  之前电脑端 WebSocket 握手超时，**一个未证实的原因就是 websocket-client 走了环境变量里的代理**。
-- 手机真机的触控手感和横屏布局。
+## 已验证 / 还没验证
+- 真车已验证（2026-11-23 起）：WebSocket 控制、舵机、视频转发、巡检。当时握手超时是流量被代理 TUN 截获（HARDWARE_PROTOCOL 第 2 节）；服务端也用 `http_no_proxy` 绕开了环境变量里的代理。
+- 还没验证：手机真机的触控手感和横屏布局；Find the mannequin 面板和音量滑块没上真车。
