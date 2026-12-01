@@ -5,7 +5,7 @@
     ../.venv/bin/python tools/offline_session.py --steps lifted,avoid   # 只跑这几步
     ../.venv/bin/python tools/offline_session.py --mock --yes --quick   # 模拟器演练全流程
 
-不需要外网。电脑连 Yahboom_ESP32_WIFI，先退出 FlClash（TUN 会截获小车流量）。
+不需要外网。电脑连 Yahboom_ESP32_WIFI（FlClash 开着没关系）。
 每一步开始前会说明要怎么摆、确认安全：回车 = 开始，s = 跳过，q = 结束整个会话。
 任何时候 Ctrl+C = 急停；之后会问要不要继续下一步。中途断电、出错也不丢：每步做完就写盘。
 

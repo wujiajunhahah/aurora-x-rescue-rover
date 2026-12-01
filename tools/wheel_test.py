@@ -4,7 +4,7 @@
     ... wheel_test.py --motion backward --ms 300    # 换方向 / 时长
     ... wheel_test.py --mock                         # 不连车，用模拟器
 
-先车轮架空。电脑连 Yahboom_ESP32_WIFI，先退出 FlClash。Ctrl+C = 急停。
+先车轮架空。电脑连 Yahboom_ESP32_WIFI（FlClash 开着没关系）。Ctrl+C = 急停。
 记录在 captures/sessions/wheels_<时间>/（每次点动一行 + 控制台完整日志）。
 """
 

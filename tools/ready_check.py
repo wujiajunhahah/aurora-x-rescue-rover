@@ -286,7 +286,7 @@ def main() -> None:
         flush=True,
     )
     if a.car:
-        c.run("网络路由", check_route, "菜单栏 FlClash → 退出（只关系统代理不够），再跑一次")
+        c.run("网络路由", check_route, "WiFi 连回 Yahboom_ESP32_WIFI（关掉常用 WiFi 的自动加入）再跑；连着热点还是 utun 才退出 FlClash")
         c.run(
             "摄像头 / 控制",
             check_camera,
@@ -315,7 +315,7 @@ def main() -> None:
     print(f"\n{verdict}")
     if not a.car and not c.failed:
         print(
-            "到现场：退出 FlClash → 连 Yahboom_ESP32_WIFI → tools/ready_check.py --car → tools/offline_session.py"
+            "到现场：连 Yahboom_ESP32_WIFI（FlClash 开着没关系）→ tools/ready_check.py --car → tools/find.py --stage 1 --calibrate"
         )
     out = ROOT / "captures" / "ready"
     out.mkdir(parents=True, exist_ok=True)

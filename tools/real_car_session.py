@@ -164,9 +164,10 @@ def main() -> None:
             try:
                 st = run_patrol(base, 180, until_done=True)
             except KeyboardInterrupt:
-                explog.record(
-                    "real_car_session", args.target, "INTERRUPTED", None, out, video=video
-                )
+                if not args.mock:  # 演练不记进实验总表
+                    explog.record(
+                        "real_car_session", args.target, "INTERRUPTED", None, out, video=video
+                    )
                 raise
             finally:
                 try:
@@ -181,17 +182,18 @@ def main() -> None:
             if ASK:
                 row["note"] = input("    看到什么问题随手记一句（回车跳过）：").strip()
             trials.append(row)
-            n = explog.record(
-                "real_car_session",
-                args.target,
-                p["result"],
-                p["elapsed"],
-                out,
-                video=video,
-                note=row.get("note", ""),
-                message=p["message"],
-            )
-            print(f"  实验总表第 {n} 行：captures/experiments/LOG.md")
+            if not args.mock:  # 演练不记进实验总表
+                n = explog.record(
+                    "real_car_session",
+                    args.target,
+                    p["result"],
+                    p["elapsed"],
+                    out,
+                    video=video,
+                    note=row.get("note", ""),
+                    message=p["message"],
+                )
+                print(f"  实验总表第 {n} 行：captures/experiments/LOG.md")
     except KeyboardInterrupt:
         print("\n  Ctrl+C：急停")
         summary["interrupted"] = True

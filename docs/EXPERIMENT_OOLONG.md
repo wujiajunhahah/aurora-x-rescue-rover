@@ -49,9 +49,10 @@
 | **3 避障找** | 和 2 **路径一模一样**，只是「走一段」换成固件避障巡航（自己躲障碍物、后退转向；画面不动就让它马上避障） | 有障碍物 |
 
 常用参数：`--leg 0.75`（扩展方形第一段）、`--area 3`（范围边长）、`--seconds 300`（一轮最多）、`--rounds N`、`--target`（默认 mannequin-cv）、
-**`--calibrate`（充完电 / 换了地面先跑一次：重新标定转速，车身 90° 才真是 90°；11-30 晚上实测转速只有标定的 0.78 倍）**。
+**`--calibrate`（充完电 / 换了地面先跑一次：重新标定转速，车身 90° 才真是 90°；11-30 晚上实测转速只有标定的 0.78 倍）**。模型加载完会先问你，回车才开始转（s 跳过）。
 
-每轮：回车开始 / q 结束；Ctrl+C 急停。每轮自动录像，并在 `captures/experiments/LOG.md` 记一行（阶段、结果、用时、几秒看到、扫了几个地方、真到达没有、你的备注、视频）。
+每轮：回车开始 / q 结束；Ctrl+C 急停。每轮自动录像；跑完问你：车真的停在人偶前面没有、车头离人偶几 cm（卷尺量，到了才问）、stage 3 碰了几次、一句备注。
+都记进 `captures/experiments/LOG.md` 的一行（阶段、结果、真到达、用时、几秒看到、停车 cm、碰撞、备注、视频）。
 网页控制台（`./scripts/run_search.sh`）自动模式里的「Find the mannequin」面板是同一套逻辑：选 1 / 2 / 3，按 Start，实时看状态（阶段、在做什么、第几个地方、几秒看到）。
 `tools/demo.py` 现在等于 `find.py --stage 3`。出发前 `tools/ready_check.py` 会用模拟器把三个阶段各跑一轮。
 
@@ -77,7 +78,7 @@
 "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" wheel_test.py
 ```
 记录在 `captures/field/<时间>/`（`terminal.txt` + `net.txt`）。
-**每轮自动记录**：开始就录像（`captures/recordings/rec_<时间>.avi`），实验总表 `captures/experiments/LOG.md` 每轮一行：阶段、结果、用时、几秒看到、真到达没有、你的备注、视频文件名。跑完告诉 Claude「看实验总表」或「看 field 记录」，它会读记录、更新历史页。
+**每轮自动记录**：开始就录像（`captures/recordings/rec_<时间>.avi`），实验总表 `captures/experiments/LOG.md` 每轮一行：阶段、结果、真到达、用时、几秒看到、停车 cm、碰撞、你的备注、视频文件名。跑完告诉 Claude「看实验总表」或「看 field 记录」，它会读记录、更新历史页。
 
 **几个数**（2026-11-30 真车）：
 | 项 | 值 |

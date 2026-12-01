@@ -3,12 +3,13 @@
     "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/find.py" --stage 1
     ... find.py --stage 2              # 走着找：一个地方扫满一整圈，没有就走一段（边走边扫）再扫，扩展方形绕着起点
     ... find.py --stage 3              # 避障找：路径同 2，走的那段换成固件避障巡航
-    ... find.py --stage 1 --calibrate  # 充完电 / 换了地面：先重新标定转速（转角准，90° 才是 90°）
+    ... find.py --stage 1 --calibrate  # 充完电 / 换了地面：先重新标定转速（回车后车原地小转几下；转角准，90° 才是 90°）
     ... find.py --mock --yes --stage 2 # 模拟器演练一轮，不提问（不记进实验总表）
 
 stage 1 原地找：原地把所有方向扫全（4 个视点 ±55° × 车身每次 90°，相邻重叠约 70°），看到 → 对准 → 靠近 → 停车。
 stage 2 / 3：扫描点在起点和它四周 ±leg 的四个角（扩展方形，area 封顶），3×3 m 里任何一点离某个扫描点都 ≤ 1.1 m。
-每一轮：回车开始 / q 结束；Ctrl+C = 急停。每轮自动录像，记进 captures/experiments/LOG.md（一轮一行）。
+每一轮：回车开始 / q 结束；Ctrl+C = 急停。每轮自动录像；跑完问你：真到了没有、车头离人偶几 cm、（stage 3）碰了几次、
+一句备注，一起记进 captures/experiments/LOG.md（一轮一行）。
 电脑连 Yahboom_ESP32_WIFI（FlClash 开着没关系）。逻辑在 src/search_car/roam.py（网页控制台用同一套）。
 """
 
@@ -73,6 +74,29 @@ def calibrate(base: str) -> None:
     print(f"  标定：{cal['state']} {cal.get('result') or ''} {cal.get('error') or ''}".rstrip())
 
 
+def ask_number(prompt: str, default: float | None = None, ask=input) -> float | None:
+    """问一个数：回车 = default；填的不是数字就再问。整数存整数（表里好看）。"""
+    while True:
+        s = ask(prompt).strip()
+        if not s:
+            return default
+        try:
+            v = float(s)
+        except ValueError:
+            print("    要填数字（回车跳过）")
+            continue
+        return int(v) if v.is_integer() else v
+
+
+def ask_round(stage: int, ask=input) -> dict:
+    """每轮跑完问现场的人：真到了没有、车头离人偶几 cm（到了才问）、碰了几次（stage 3 才问）、一句备注。"""
+    arrived = ask("    车真的停在人偶前面？[y/N]：").strip().lower().startswith("y")
+    stop_cm = ask_number("    车头离人偶几 cm（卷尺量，回车跳过）：", ask=ask) if arrived else None
+    bumps = ask_number("    车身碰到东西几次（回车 = 0）：", 0, ask=ask) if stage == 3 else None
+    note = ask("    看到什么随手记一句（回车跳过）：").strip()
+    return {"arrived": arrived, "stop_cm": stop_cm, "bumps": bumps, "note": note}
+
+
 def one_round(a: argparse.Namespace, base: str, d: Path) -> None:
     api(base, "/api/reset", {})  # 上一轮急停过：人已确认安全才走到这里
     cfg = load_roam_config(
@@ -92,8 +116,7 @@ def one_round(a: argparse.Namespace, base: str, d: Path) -> None:
     print(f"    {r.result or 'STOPPED'} · {r.seconds} s · {seen} · 扫了 {r.stations} 个地方")
     if a.mock:  # 演练不记进实验总表
         return
-    arrived = input("    车真的停在人偶前面？[y/N]：").strip().lower().startswith("y")
-    note = input("    看到什么随手记一句（回车跳过）：").strip()
+    q = ask_round(a.stage)
     n = explog.record(
         "find.py",
         a.target,
@@ -102,9 +125,11 @@ def one_round(a: argparse.Namespace, base: str, d: Path) -> None:
         d,
         video=r.video,
         found_s=r.found_s,
-        note=note,
+        bumps=q["bumps"],
+        note=q["note"],
         stage=a.stage,
-        really_arrived=arrived,
+        arrived=q["arrived"],
+        stop_cm=q["stop_cm"],
         stations=r.stations,
         turns=r.turns,
     )
@@ -129,8 +154,12 @@ def main() -> None:
         if wait_for_detector(base) != "ready":
             raise SystemExit("检测模型没加载好")
         print(f"控制台 {base}（浏览器打开能看画面和状态）")
-        if a.calibrate:
-            calibrate(base)
+        if a.calibrate:  # 会让车动：和每一轮一样，先等人确认
+            prompt = "\n>>> 标定转速：车会原地左右小转几下（约半分钟），人站开。回车开始 · s 跳过："
+            if a.yes or not input(prompt).strip().lower().startswith("s"):
+                calibrate(base)
+            else:
+                print("  跳过标定，用上次的值（config/patrol.json）")
         k = 0
         while not a.rounds or k < a.rounds:
             k += 1

@@ -21,6 +21,8 @@ def route_warning(ip: str) -> str:
     iface = route_interface(ip)
     if iface.startswith("utun"):
         return (
-            f"Traffic to the car goes through {iface} (proxy TUN). Quit FlClash/VPN before driving."
+            f"Traffic to the car goes through {iface} (proxy TUN): the Mac probably left "
+            "Yahboom_ESP32_WIFI. Reconnect to it (turn off auto-join for other WiFi); "
+            "quit FlClash/VPN only if it still happens."
         )
     return ""

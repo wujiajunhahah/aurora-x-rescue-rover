@@ -119,7 +119,11 @@ def preflight(camera: str = CAMERA) -> list[str]:
     """上车前查网络：发往小车的流量不能走代理 TUN（会被截获），摄像头视频端口要连得上。"""
     iface = route_interface(camera) or "?"
     if iface.startswith("utun"):
-        raise SystemExit(f"发往小车的流量走 {iface}（代理 TUN）：先退出 FlClash 再运行")
+        raise SystemExit(
+            f"发往小车的流量走 {iface}（代理 TUN）：电脑多半离开了小车热点。"
+            "WiFi 连回 Yahboom_ESP32_WIFI（关掉常用 WiFi 的自动加入）再运行；"
+            "连着热点还是这样，才需要退出 FlClash"
+        )
     with socket.socket() as s:
         s.settimeout(3)
         if s.connect_ex((camera, 81)) != 0:

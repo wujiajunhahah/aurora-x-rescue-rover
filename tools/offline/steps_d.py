@@ -275,18 +275,20 @@ def step_demo(s: Session, d: Path) -> dict:
         row["bumps_seen"] = s.ask_num("车身碰到东西几次：", 0)
         row["note"] = s.ask("随手记一句（回车跳过）：", "")
         rows.append(row)
-        explog.record(
-            "demo",
-            TARGET,
-            p.get("result") or "NOT ARRIVED",
-            r["seconds"],
-            d / f"{k:02d}",
-            video=r.get("video"),
-            found_s=r["found_s"],
-            bumps=row.get("bumps_seen"),
-            note=row.get("note", ""),
-            leg_turns=r.get("leg_turns", 0),
-        )
+        if not s.args.mock:  # 演练不记进实验总表
+            explog.record(
+                "demo",
+                TARGET,
+                p.get("result") or "NOT ARRIVED",
+                r["seconds"],
+                d / f"{k:02d}",
+                video=r.get("video"),
+                found_s=r["found_s"],
+                bumps=row.get("bumps_seen"),
+                note=row.get("note", ""),
+                arrived=str(row["really_arrived"]).strip().lower().startswith("y"),
+                leg_turns=r.get("leg_turns", 0),
+            )
         s.data["steps"]["demo"]["result"] = {"rows": rows}
         s.save()  # 每轮做完就写盘
         seen = f"看到人偶 {r['found_s']} s" if r["found_s"] else "没看到人偶"
