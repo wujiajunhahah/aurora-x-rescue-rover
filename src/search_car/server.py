@@ -187,7 +187,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"ok": False, "error": "emergency stop is active"}, 409)
                 if self.app.worker is None or self.app.worker.state != "ready":
                     return self._json({"ok": False, "error": "detector not ready"}, 409)
-                opts = {k: body[k] for k in ("stage", "leg_m", "wall", "seconds") if k in body}
+                keys = ("stage", "leg_m", "area_m", "wall", "seconds")
+                opts = {k: body[k] for k in keys if k in body}
                 base = f"http://127.0.0.1:{self.server.server_port}"
                 return self._json({"ok": self.roam.start(base, **opts)})
             self.roam.stop()
@@ -303,7 +304,7 @@ def main() -> None:
         log_runs=True if args.log else None,
     )
     Handler.app = app
-    Handler.roam = RoamRunner(args.target)
+    Handler.roam = RoamRunner(args.target, log=not args.mock)
     app.start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True

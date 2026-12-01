@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import math
+import os
 import random
 import re
 import threading
@@ -31,6 +32,15 @@ class MockWorld:
         self.servo = SERVO_CENTER
         self.servo_center = SERVO_CENTER  # 摄像头真正正对车头的舵机角度（可模拟舵机装偏）
         self.target = (-1.2, 0.9)  # 人的位置（米），开局在左后方，必须扫描才能看到
+        # 可选（演练「走着找」用，默认不变）：SEARCH_CAR_MOCK_TARGET="x,z" 换人偶位置，
+        # SEARCH_CAR_MOCK_RANGE_M=1.2 只在这么远以内认得出来（真车装膜后也是远了认不出）
+        if os.environ.get("SEARCH_CAR_MOCK_TARGET"):
+            self.target = tuple(float(v) for v in os.environ["SEARCH_CAR_MOCK_TARGET"].split(","))
+        self.detect_range_m = float(os.environ.get("SEARCH_CAR_MOCK_RANGE_M") or 0) or None
+        # SEARCH_CAR_MOCK_ROTATE_DPS=213：按真车标定的转速转（演练路线时转角才对得上）
+        self.rotate_dps = (
+            float(os.environ.get("SEARCH_CAR_MOCK_ROTATE_DPS") or 0) or ROTATE_DEG_PER_S
+        )
         self.pulse_until = 0.0
         self.rng = random.Random(7)
         self.arrive_cm = 0  # 模拟固件 v2 的到达闸门
@@ -114,9 +124,9 @@ class MockWorld:
             elif self.motion == Motion.STRAFE_RIGHT:
                 self.x, self.z = self.x + rx * sp * dt, self.z + rz * sp * dt
             elif self.motion == Motion.ROTATE_LEFT:
-                self.yaw -= ROTATE_DEG_PER_S * dt
+                self.yaw -= self.rotate_dps * dt
             elif self.motion == Motion.ROTATE_RIGHT:
-                self.yaw += ROTATE_DEG_PER_S * dt
+                self.yaw += self.rotate_dps * dt
             if self.pulse_until and now >= self.pulse_until:
                 self.motion, self.pulse_until = Motion.STOP, 0.0
             self.battery_v = max(6.4, 7.78 - 0.0004 * (now - self.t0))
@@ -155,6 +165,8 @@ class MockWorld:
         """人在画面里的框（归一化 cx, cy, w, h）；不在视野里返回 None。"""
         ang, dist = self.bearing_to_target()
         if abs(ang) >= HFOV / 2 or dist < 0.2:
+            return None
+        if self.detect_range_m and dist > self.detect_range_m:
             return None
         h = min(0.98, 0.75 / max(dist, 0.3))
         w = min(

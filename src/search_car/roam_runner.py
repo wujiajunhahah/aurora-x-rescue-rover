@@ -16,8 +16,8 @@ from .settings import load_roam_config
 
 
 class RoamRunner:
-    def __init__(self, target: str):
-        self.target = target
+    def __init__(self, target: str, log: bool = True):
+        self.target, self.log = target, log  # log=False：模拟器演练不记进实验总表
         self.roam: Roam | None = None
         self.thread: threading.Thread | None = None
         self.rounds = 0
@@ -63,6 +63,15 @@ class RoamRunner:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "events.txt").write_text("\n".join(r.events))
         self.rounds += 1
+        if not self.log:
+            self.last = {
+                "n": None,
+                "result": r.result,
+                "seconds": r.seconds,
+                "found_s": r.found_s,
+                "video": r.video,
+            }
+            return
         n = explog.record(
             "web console",
             self.target,

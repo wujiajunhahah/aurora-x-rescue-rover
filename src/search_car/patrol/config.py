@@ -111,6 +111,7 @@ class PatrolConfig:
     def view_frames(self) -> int:
         if self.frames_per_view:
             return self.frames_per_view
+        # 帧数按「漏看 < 10%」算；residual_done ≥ 0.1 时一整圈就能判扫完（人偶这样设，targets.json）
         b = min(max(self.detect_prob, 0.05), 0.95)
         return max(2, math.ceil(math.log(0.1) / math.log(1 - b)))
 

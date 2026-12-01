@@ -38,6 +38,7 @@
       "servo_settle_s": 0.3,
       "body_settle_s": 0.45,
       "view_count": 4,
+      "residual_done": 0.1,
       "body_step_deg": 90,
       "backoff_ms": 300
     }

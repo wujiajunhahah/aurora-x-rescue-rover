@@ -18,9 +18,10 @@ def test_chunks_fraction_regression():
 class _FakeConsole:
     """假控制台：第 1 个地方扫满一圈没有（NOT_FOUND），第 2 个地方到达。记下所有指令。"""
 
-    def __init__(self, found_at_station: int = 2):
+    def __init__(self, found_at_station: int = 2, dets=(), new_frames: bool = True):
         self.calls, self.station, self.polls = [], 0, 0
         self.found_at, self.cruise = found_at_station, False
+        self.dets, self.new_frames, self.frame = list(dets), new_frames, 0
 
     def api(self, base, path, body=None, timeout=5):
         self.calls.append((path, body))
@@ -30,6 +31,7 @@ class _FakeConsole:
             self.cruise = body.get("action") == "start"
         if path == "/api/status":
             self.polls += 1
+            self.frame += 1 if self.new_frames else 0
             done = self.polls >= 2
             phase = "SCAN"
             if done:
@@ -37,7 +39,7 @@ class _FakeConsole:
             return {
                 "control": {"estopped": False, "cruise": self.cruise},
                 "stream": {"frame_age": 0.1},
-                "detector": {"detections": []},
+                "detector": {"detections": self.dets, "processed": self.frame},
                 "patrol": {"phase": phase, "message": phase.lower()},
             }
         if path == "/api/record":
@@ -48,12 +50,12 @@ class _FakeConsole:
         return [b for p, b in self.calls if p == name]
 
 
-def _run_stage(stage, monkeypatch, **kw):
+def _run_stage(stage, monkeypatch, fake=None, **kw):
     import time as _time
 
     from search_car import roam as R
 
-    fake = _FakeConsole()
+    fake = fake or _FakeConsole()
     monkeypatch.setattr(R, "api", fake.api)
     monkeypatch.setattr(R, "frame_jpeg", lambda base: b"")
     real_sleep = _time.sleep
@@ -86,3 +88,53 @@ def test_stage1_scans_in_place_until_arrival(monkeypatch):
     assert not fake.paths("/api/pulse") and not [
         b for b in fake.paths("/api/cruise") if b.get("action") == "start"
     ]
+
+
+def test_square_spiral_expands_then_circles_the_start():
+    from itertools import islice
+
+    from search_car.roam import square_spiral
+
+    assert list(islice(square_spiral(0.75, 1.5), 8)) == [0.75, 0.75, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5]
+
+
+def test_square_spiral_route_reaches_every_part_of_the_area():
+    """起点朝前、每段后右转 90°：3×3 m 里任何一点离某个扫描点都 ≤ 1.1 m（扫描点不偏向一边）。"""
+    import math
+    from itertools import islice
+
+    from search_car.roam import square_spiral
+
+    x = y = h = 0.0
+    spots = [(0.0, 0.0)]
+    for leg in islice(square_spiral(0.75, 1.5), 6):
+        x, y = x + leg * math.sin(math.radians(h)), y + leg * math.cos(math.radians(h))
+        spots.append((x, y))
+        h += 90
+    grid = [(gx / 10, gy / 10) for gx in range(-15, 16) for gy in range(-15, 16)]
+    assert max(min(math.dist(p, s) for s in spots) for p in grid) <= 1.1
+    xs, ys = [s[0] for s in spots], [s[1] for s in spots]
+    assert min(xs) < 0 < max(xs) and min(ys) < 0 < max(ys)  # 四个方向都去了
+
+
+def test_mock_range_hides_a_far_target(monkeypatch):
+    """模拟器可选「远了认不出」：演练走着找时目标一开始看不到。默认不变。"""
+    from search_car.mock import MockWorld
+
+    monkeypatch.setenv("SEARCH_CAR_MOCK_TARGET", "0,-2")  # 正前方 2 m
+    monkeypatch.setenv("SEARCH_CAR_MOCK_RANGE_M", "1")
+    assert MockWorld().person_box() is None
+    monkeypatch.setenv("SEARCH_CAR_MOCK_RANGE_M", "3")
+    assert MockWorld().person_box() is not None
+    monkeypatch.delenv("SEARCH_CAR_MOCK_TARGET")
+    monkeypatch.delenv("SEARCH_CAR_MOCK_RANGE_M")
+    assert MockWorld().target == (-1.2, 0.9) and MockWorld().detect_range_m is None
+
+
+def test_moving_stops_only_when_two_different_frames_see_it(monkeypatch):
+    """走的途中：同一帧被读到好几次不算（单帧误检不该让车停下扫一整圈）；两个不同的帧都看到才停。"""
+    det = [{"cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.4, "conf": 0.6}]
+    r, _ = _run_stage(2, monkeypatch, fake=_FakeConsole(dets=det, new_frames=False))
+    assert r.handoffs == 0
+    r, _ = _run_stage(2, monkeypatch, fake=_FakeConsole(dets=det, new_frames=True))
+    assert r.handoffs >= 1

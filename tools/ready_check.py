@@ -153,6 +153,29 @@ def check_rehearsal():
     return "ok", f"{len(steps)} 步全过（{', '.join(steps)}），记录 {where}"
 
 
+def check_find():
+    """找人偶三个阶段（tools/find.py --mock --yes）各跑一轮，都要到达。模拟器演练，不记进实验总表。"""
+    res = []
+    for stage in (1, 2, 3):
+        cmd = [
+            sys.executable,
+            str(ROOT / "tools" / "find.py"),
+            "--mock",
+            "--yes",
+            "--stage",
+            str(stage),
+            "--seconds",
+            "120",
+        ]
+        out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=300).stdout
+        ok = "ARRIVED" in out.split("done:")[-1] if "done:" in out else False
+        res.append((stage, ok))
+        if not ok:
+            tail = " | ".join(out.strip().splitlines()[-3:])
+            return "fail", f"stage {stage} 没到达：{tail}"
+    return "ok", "stage 1 / 2 / 3 都到达（模拟器）"
+
+
 def start_firmware_build() -> subprocess.Popen | None:
     if not shutil.which("arduino-cli"):
         return None
@@ -276,6 +299,11 @@ def main() -> None:
         c.run("检测模型", check_detectors, "models/yolo26n.pt 要在；看上面的报错")
         c.run("控制台 + 真检测器", check_console, "看 /tmp 里的 ready_check_console.log")
         c.run("方案 D 模拟演练", check_rehearsal, "看演练记录里的 error.txt")
+        c.run(
+            "找人偶三个阶段演练",
+            check_find,
+            "单独跑 tools/find.py --mock --yes --stage N 看哪里卡住",
+        )
         c.run(
             "固件编译", lambda: finish_firmware_build(fw), "看 /tmp 里的 ready_check_firmware.log"
         )

@@ -15,7 +15,7 @@
   }));
 
   $('#btnRoam').onclick = async () => {
-    const r = await post('/api/roam', running ? { action: 'stop' } : { action: 'start', stage, leg_m: +$('#roamLeg').value || 1 });
+    const r = await post('/api/roam', running ? { action: 'stop' } : { action: 'start', stage, leg_m: +$('#roamLeg').value || 0.75 });
     if (r && r.ok === false) $('#roamLog').textContent = 'Not started: ' + r.error;
   };
 

@@ -32,8 +32,11 @@ STAGES = {
 class RoamConfig:
     stage: int = 1
     seconds: float = 300.0  # 一轮最多多久
-    leg_m: float = 1.0  # stage 2/3：两个扫描点之间走多远
-    leg_turn_deg: float = 90.0  # 扫完一圈后转多少再走（同一方向：走一个方形，回到起点附近）
+    # stage 2/3 的路线：「扩展方形」（搜救常用）——每段之间右转 90°，段长 leg_m, leg_m, 2leg_m, 2leg_m … 到 area_m/2 封顶，
+    # 之后绕着起点转圈：leg_m=0.75、area_m=3 时扫描点在起点和它四周 ±0.75 m 的四个角，3×3 m 里任何一点离某个扫描点都 ≤ 1.1 m
+    leg_m: float = 0.75
+    area_m: float = 3.0  # 搜索范围边长（以起点为中心）
+    leg_turn_deg: float = 90.0
     forward_mps: float = 0.17  # 速度 75 约 0.17 m/s（粗测），把米换成秒
     speed: int = 75  # stage 3 / 0 固件巡航速度
     wall: int = 0  # stage 3 虚拟墙灵敏度（0 = 不贴胶带）
@@ -41,7 +44,9 @@ class RoamConfig:
     sweep_views: tuple[int, ...] = ()  # 走的途中舵机来回扫的角度（空 = 正对前方）
     sweep_dwell_s: float = 0.6  # 走的途中每个视点停多久（约 4 帧）
     stall_change: float = 2.0  # stage 3：同一视点前后画面平均灰度差小于它 = 车被顶住了
-    min_conf: float = 0.45  # 走的途中置信度至少这么高才停下交给巡检
+    min_conf: float = 0.45  # 走的途中置信度至少这么高才算看到
+    seen_frames: int = 2  # 走的途中 seen_window_s 秒内至少这么多「不同的帧」看到才停下（单帧误检不停）
+    seen_window_s: float = 1.5
     record: bool = True  # 每轮自动录像（控制台 /api/record）
 
 
@@ -134,6 +139,7 @@ class Roam:
             r.stations = 1
             self._finish(self._patrol(sweeps=0))
             return
+        legs = square_spiral(c.leg_m, c.area_m / 2)
         first = True
         while not self._halt.is_set() and self._left() > 0:
             r.stations += 1
@@ -144,7 +150,7 @@ class Roam:
             if not first:  # 第一段沿着车头直走，之后每段先转 leg_turn_deg
                 self._turn(c.leg_turn_deg)
             first = False
-            self._move(c.leg_m / c.forward_mps, seek=True)  # 看到目标会提前停下，回到上面扫
+            self._move(next(legs) / c.forward_mps, seek=True)  # 看到目标会提前停下，回到上面扫
         r.stop_reason = r.stop_reason or ("stopped" if self._halt.is_set() else "time up")
 
     def _finish(self, p: dict) -> None:
@@ -189,6 +195,8 @@ class Roam:
         )
         views = list(c.sweep_views) or [None]
         vi, last_at, still = 0, {}, 0
+        hits: list[float] = []  # 看到目标的时刻（每个检测帧只算一次）
+        last_frame = None
         self._servo(views[0])
         t_end = time.monotonic() + max(0.0, min(seconds, self._left()))
         view_until, pulse_until = time.monotonic() + c.sweep_dwell_s, 0.0
@@ -231,19 +239,17 @@ class Roam:
                     vi = (vi + 1) % len(views)
                     self._servo(views[vi])
                     view_until = now + c.sweep_dwell_s
-                dets = [
-                    x
-                    for x in st["detector"].get("detections", [])
-                    if x.get("conf", 0) >= c.min_conf
-                ]
-                if seek and dets:
-                    best = max(dets, key=lambda x: x["conf"])
-                    r.found_s = r.found_s or round(now - self._t0, 1)
-                    r.handoffs += 1
-                    self._log(
-                        f"target seen while moving (conf {best['conf']:.2f}) -> stop and scan here"
-                    )
-                    return True
+                det = st["detector"]
+                dets = [x for x in det.get("detections", []) if x.get("conf", 0) >= c.min_conf]
+                if seek and dets and det.get("processed") != last_frame:  # 同一帧只算一次
+                    last_frame = det.get("processed")
+                    hits = [t for t in hits if now - t < c.seen_window_s] + [now]
+                    if len(hits) >= c.seen_frames:
+                        best = max(dets, key=lambda x: x["conf"])
+                        r.found_s = r.found_s or round(now - self._t0, 1)
+                        r.handoffs += 1
+                        self._log(f"target seen while moving ({len(hits)} frames, conf {best['conf']:.2f}) -> stop and scan here")
+                        return True
             return False
         finally:
             try:
@@ -288,6 +294,16 @@ class Roam:
         line = f"{time.monotonic() - self._t0:6.1f}s {msg}"
         self.res.events.append(line)
         self.on_event(line)
+
+
+def square_spiral(unit: float, cap: float):
+    """扩展方形的段长：unit, unit, 2unit, 2unit, 3unit … 每段不超过 cap（到了就一直是 cap，绕着起点转圈）。"""
+    n = 1
+    while True:
+        leg = min(n * unit, cap) if cap > 0 else n * unit
+        yield leg
+        yield leg
+        n += 1
 
 
 def chunks(total_ms: int, most: int) -> list[int]:

@@ -50,6 +50,7 @@ PORT=/dev/cu.wchusbserial140 ./scripts/build_firmware.sh --upload   # 上传（�
 .venv/bin/python tools/run_report.py   # 真车运行记录报告（captures/runs/），改巡检前先看它
 .venv/bin/python tools/real_car_session.py --target bottle   # 一键真车测试（操作手册 docs/EXPERIMENT_OOLONG.md）
 .venv/bin/python tools/nav_eval.py   # 导航仿真评测
+.venv/bin/python tools/find.py --stage 1   # 找人偶：唯一的指令（1 原地找 / 2 走着找 / 3 避障找，逻辑在 src/search_car/roam.py）
 .venv/bin/python tools/offline_session.py   # 一键离线全测（方案 D，上车用；--mock --yes --quick 演练）
 .venv/bin/python tools/ready_check.py       # 出发前：断网沙盒里查软件全套；--car 到现场查网络/摄像头/串口（docs/FIELD_CHECKLIST.md）
 ```
