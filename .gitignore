@@ -16,6 +16,8 @@ models/*.onnx
 !models/yolo26n.pt
 captures/
 data/
+# 演示动画的轨迹（模拟器导出，几十 KB，tools/export_demo.py）要入库
+!docs/viewer/data/
 datasets/
 runs/
 *.mp4

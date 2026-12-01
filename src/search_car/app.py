@@ -10,7 +10,7 @@ from pathlib import Path
 from .calibrate import Calibrator
 from .camera import FrameHub, MjpegReader, Recorder
 from .link import MotionController, WsLink
-from .mock import MockCamera, MockLink, MockWorld
+from .mock import MockCamera, MockLink, MockTrace, MockWorld
 from .netcheck import route_warning
 from .patrol import Patrol, viewpoints_around
 from .protocol import (
@@ -97,6 +97,7 @@ class App:
         else:
             self.link = WsLink(f"ws://{camera_ip}:2080/ws")
             self.reader = MjpegReader(f"http://{camera_ip}:81/stream", self.hub, flip)
+        self.trace = MockTrace.from_env(self.world) if self.world else None  # 演示动画的逐帧轨迹
         # 固件 v2 的看门狗与超声波急停；官方固件会忽略这两条
         self.muted = not sound  # 默认开声音（--mute 静音）
         self.volume = max(1, min(10, volume))  # 1~10，默认最大；网页滑块可调（固件 v3）
@@ -162,6 +163,8 @@ class App:
         self.ctl.close()
         if self.runlog:
             self.runlog.close()
+        if self.trace:
+            self.trace.close()
         self.reader.close()
 
     def _patrol_loop(self) -> None:
@@ -177,6 +180,9 @@ class App:
                     self.patrol.stop("Commands are not reaching the car (WiFi lost?)")
                 self.patrol.step(time.monotonic())
                 self._record()
+                if self.trace:
+                    rec = self.recorder.path.name if self.recorder.active else None
+                    self.trace.tick(self.patrol.status(), rec)
             except Exception as exc:  # noqa: BLE001  巡检出错时停车，不能让线程静默退出
                 self.ctl.release()
                 self.ctl._note(f"patrol error: {exc}")

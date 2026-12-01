@@ -3,16 +3,21 @@
 模拟世界很粗糙，只为了让界面和巡检逻辑「有反应」：旋转会改变朝向，前进会靠近目标，
 超声波读数、画面里的人和模拟检测结果都来自同一个世界状态。**这些数据不是真实传感器输出。**
 故意加了误差：真实转速比标定值快 12%，视场角 62° 而巡检默认按 55° 计算，用来检验巡检的容错。
+贴近人偶时照真车的样子（11-30 复盘）：框占满画面后几乎检不到，偶尔冒出一个小一截、置信度低的框。
+可选：障碍物（SEARCH_CAR_MOCK_OBSTACLES）、逐帧轨迹（SEARCH_CAR_MOCK_TRACE，演示动画用，
+见 MockTrace）。
 """
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import random
 import re
 import threading
 import time
+from pathlib import Path
 
 from .camera import FrameHub
 from .detection import Detection
@@ -21,6 +26,15 @@ from .protocol import Motion
 
 HFOV = 62.0  # 度，示意
 ROTATE_DEG_PER_S = 70 * 1.12  # 故意比巡检默认标定值快 12%
+FENCE_M = 1.5  # 胶带围栏的半边长：以起点为中心 3 m × 3 m
+# 目标按木质人偶算（最终目标，约 45 cm 高、20 cm 宽；摄像头离地 10 cm）：
+# 框高约 = BOX_H_1M / 距离（米），1 m 外半个画面，0.5 m 以内就比画面还高
+BOX_H_1M, TARGET_W_M = 0.5, 0.2
+# 真车贴近人偶时（11-30 复盘）：框占满画面后几乎检不到（只拍到腿）；很近时偶尔冒出一个
+# 小一截、置信度低的框（17:54：框高 1.00 之后来了一个 0.53、置信度 0.28 的）
+FULL_FRAME_P = 0.2  # 人偶比画面还高时，检测率乘这个
+PARTIAL_P = 0.05  # 很近（框高 ≥ 0.85）时每帧冒出小框的概率；SEARCH_CAR_MOCK_PARTIAL 可改
+TARGET_R_M, CAR_FRONT_M, CAR_R_M = 0.04, 0.095, 0.1  # 人偶腿的半径、车头探出、车身半径
 
 
 class MockWorld:
@@ -53,6 +67,16 @@ class MockWorld:
         self.cruise, self.cruise_last = 0, 0.0  # 模拟固件 v3 避障巡航（3×3 m 胶带围栏）
         self.cruise_turn_until, self.cruise_turn = 0.0, Motion.ROTATE_RIGHT
         self.wall_hits = 0
+        # 可选（演练 stage 3 避障用，默认没有）：圆柱障碍物（米）
+        # SEARCH_CAR_MOCK_OBSTACLES="x,z,r;x,z,r"
+        self.obstacles = [
+            tuple(float(v) for v in o.split(","))
+            for o in (os.environ.get("SEARCH_CAR_MOCK_OBSTACLES") or "").split(";")
+            if o.strip()
+        ]
+        self.partial_p = float(os.environ.get("SEARCH_CAR_MOCK_PARTIAL") or PARTIAL_P)
+        self.bumps, self._touching = 0, False  # 撞上障碍物或人偶的次数
+        self.last_dets: tuple[float, list[Detection]] = (0.0, [])  # 最近一帧的检测（轨迹用）
 
     def apply_text(self, text: str) -> None:
         self.step()  # 先把到这一刻为止的运动算完，再换指令（否则停车会吞掉最后一段转动）
@@ -111,18 +135,18 @@ class MockWorld:
             if self.motion == Motion.FORWARD and self.arrived:
                 self.motion, self.pulse_until = Motion.STOP, 0.0  # 闸门锁住前进
             if self.motion == Motion.FORWARD:
-                self.x, self.z = self.x + fx * sp * dt, self.z + fz * sp * dt
+                self._move(fx * sp * dt, fz * sp * dt)
                 if self.arrive_cm and not self.arrived:
                     cm = self._ultrasonic_unlocked()
                     if cm is not None and cm < self.arrive_cm:  # 模拟固件：到达 → 停车 + 警笛
                         self.motion, self.pulse_until = Motion.STOP, 0.0
                         self.arrived, self.light = True, "arrived"
             elif self.motion == Motion.BACKWARD:
-                self.x, self.z = self.x - fx * sp * dt, self.z - fz * sp * dt
+                self._move(-fx * sp * dt, -fz * sp * dt)
             elif self.motion == Motion.STRAFE_LEFT:
-                self.x, self.z = self.x - rx * sp * dt, self.z - rz * sp * dt
+                self._move(-rx * sp * dt, -rz * sp * dt)
             elif self.motion == Motion.STRAFE_RIGHT:
-                self.x, self.z = self.x + rx * sp * dt, self.z + rz * sp * dt
+                self._move(rx * sp * dt, rz * sp * dt)
             elif self.motion == Motion.ROTATE_LEFT:
                 self.yaw -= self.rotate_dps * dt
             elif self.motion == Motion.ROTATE_RIGHT:
@@ -130,6 +154,16 @@ class MockWorld:
             if self.pulse_until and now >= self.pulse_until:
                 self.motion, self.pulse_until = Motion.STOP, 0.0
             self.battery_v = max(6.4, 7.78 - 0.0004 * (now - self.t0))
+
+    def _move(self, dx: float, dz: float) -> None:
+        """平移（持锁调用）。撞上障碍物或人偶就停在原地（真车会顶住、打滑），记一次碰撞。"""
+        nx, nz = self.x + dx, self.z + dz
+        things = [(*self.target, TARGET_R_M), *self.obstacles]
+        if any(math.hypot(nx - ox, nz - oz) < r + CAR_R_M for ox, oz, r in things):
+            self.bumps += not self._touching
+            self._touching = True
+            return
+        self.x, self.z, self._touching = nx, nz, False
 
     def _cruise_turn(self, now: float) -> None:
         self.cruise_turn = self.rng.choice((Motion.ROTATE_LEFT, Motion.ROTATE_RIGHT))
@@ -149,8 +183,8 @@ class MockWorld:
         rad = math.radians(self.yaw)
         ax, az = self.x + 0.1 * math.sin(rad), self.z - 0.1 * math.cos(rad)
         cm = self._ultrasonic_unlocked()
-        if max(abs(ax), abs(az)) > 1.5 or (cm is not None and cm < 20):
-            self.wall_hits += max(abs(ax), abs(az)) > 1.5
+        if max(abs(ax), abs(az)) > FENCE_M or (cm is not None and cm < 20):
+            self.wall_hits += max(abs(ax), abs(az)) > FENCE_M
             self._cruise_turn(now)
 
     def bearing_to_target(self) -> tuple[float, float]:
@@ -162,34 +196,50 @@ class MockWorld:
         return (ang - view + 180) % 360 - 180, dist
 
     def person_box(self) -> tuple[float, float, float, float] | None:
-        """人在画面里的框（归一化 cx, cy, w, h）；不在视野里返回 None。"""
+        """人偶在画面里的框（归一化 cx, cy, w, h）；不在视野里、被挡住返回 None。"""
         ang, dist = self.bearing_to_target()
-        if abs(ang) >= HFOV / 2 or dist < 0.2:
+        if abs(ang) >= HFOV / 2 or dist < 0.2 or self._hidden():
             return None
         if self.detect_range_m and dist > self.detect_range_m:
             return None
-        h = min(0.98, 0.75 / max(dist, 0.3))
-        w = min(
-            0.9, 0.45 / (2 * max(dist, 0.2) * math.tan(math.radians(HFOV / 2)))
-        )  # 人宽约 0.45 m
+        h = min(1.0, BOX_H_1M / dist)
+        w = min(0.9, TARGET_W_M / (2 * dist * math.tan(math.radians(HFOV / 2))))
         return 0.5 + ang / HFOV, 0.5 + 0.05 * h, w, h
 
+    def _hidden(self) -> bool:
+        """视线被障碍物挡住：障碍物圆心到「摄像头—人偶」线段的距离小于半径。"""
+        (tx, tz), (x, z) = self.target, (self.x, self.z)
+        vx, vz = tx - x, tz - z
+        n = vx * vx + vz * vz or 1e-9
+        for ox, oz, r in self.obstacles:
+            k = max(0.0, min(1.0, ((ox - x) * vx + (oz - z) * vz) / n))
+            if math.hypot(x + k * vx - ox, z + k * vz - oz) < r:
+                return True
+        return False
+
     def detect(self) -> list[Detection]:
-        """模拟检测器：画面中间检测率 80%，边缘 40%，运动中再打三折，偶尔误检。"""
+        """模拟检测器：画面中间检测率 80%，边缘 40%，运动中再打三折，偶尔误检；贴近时照真车。"""
         box = self.person_box()
         with self.lock:
             moving = self.motion != Motion.STOP
         dets = []
         if box is not None:
-            p = 0.8 if abs(box[0] - 0.5) < 0.4 else 0.4
+            cx, cy, w, h = box
+            p = 0.8 if abs(cx - 0.5) < 0.4 else 0.4
+            if BOX_H_1M / self.bearing_to_target()[1] > 1:  # 比画面还高：只拍到腿
+                p *= FULL_FRAME_P
             if moving:
                 p *= 0.3
             if self.rng.random() < p:
-                cx, cy, w, h = box
                 conf = self.rng.uniform(0.55, 0.9)
                 dets.append(Detection(cx + self.rng.gauss(0, 0.01), cy, w, h, conf))
+            elif h >= 0.85 and self.rng.random() < self.partial_p:  # 只框到一部分（腿、半身）
+                k = self.rng.uniform(0.45, 0.65)
+                part = (cx + self.rng.uniform(-0.1, 0.15), cy + (1 - k) * h / 2, 1.5 * w, k * h)
+                dets.append(Detection(*part, self.rng.uniform(0.25, 0.35)))
         if self.rng.random() < 0.01:
             dets.append(Detection(self.rng.random(), 0.5, 0.08, 0.25, self.rng.uniform(0.45, 0.55)))
+        self.last_dets = (time.time(), dets)
         return dets
 
     def ultrasonic_cm(self) -> float | None:
@@ -197,12 +247,15 @@ class MockWorld:
             return self._ultrasonic_unlocked()
 
     def _ultrasonic_unlocked(self) -> float | None:
-        dx, dz = self.target[0] - self.x, self.target[1] - self.z
-        dist = math.hypot(dx, dz)
-        ang = (math.degrees(math.atan2(dx, -dz)) - self.yaw + 180) % 360 - 180
-        if abs(ang) < 15:
-            return max(0.0, (dist - 0.04 - 0.095) * 100)
-        return None  # 前方没有东西：无回波
+        """前方 ±15° 内最近的东西（人偶或障碍物）的表面距离（cm）；前方没有东西：无回波。"""
+        best = None
+        for ox, oz, r in [(*self.target, TARGET_R_M), *self.obstacles]:
+            dx, dz = ox - self.x, oz - self.z
+            ang = (math.degrees(math.atan2(dx, -dz)) - self.yaw + 180) % 360 - 180
+            if abs(ang) < 15:
+                cm = max(0.0, (math.hypot(dx, dz) - r - CAR_FRONT_M) * 100)
+                best = cm if best is None else min(best, cm)
+        return best
 
     def telemetry(self) -> dict:
         return {
@@ -212,6 +265,63 @@ class MockWorld:
             "lights": self.light,
             "simulated": True,
         }
+
+
+class MockTrace:
+    """演示动画用的逐帧轨迹（JSON Lines），设了 SEARCH_CAR_MOCK_TRACE=文件 才记。
+
+    第一行是场地（人偶、障碍物、围栏、视场角）；之后每 0.1 s 一行：时间、车的位置和朝向、
+    摄像头偏角、在不在动、巡检阶段和提示、这段时间里检测器给出的框、新的巡检事件、灯、
+    碰撞次数、在录的视频。
+    tools/export_demo.py 读它。
+    """
+
+    def __init__(self, path: Path, world: MockWorld):
+        self.world, self._last, self._det_t, self._seen = world, 0.0, 0.0, set()
+        self.f = path.open("a")
+        place = {"target": world.target, "obstacles": world.obstacles, "fence_m": FENCE_M}
+        self._write({"world": {**place, "hfov": HFOV, "servo_center": world.servo_center}})
+
+    @classmethod
+    def from_env(cls, world: MockWorld) -> MockTrace | None:
+        path = os.environ.get("SEARCH_CAR_MOCK_TRACE")
+        return cls(Path(path), world) if path else None
+
+    def tick(self, status: dict, recording: str | None = None) -> None:
+        now = time.time()
+        if now - self._last < 0.1 or self.f.closed:
+            return
+        self._last, w = now, self.world
+        with w.lock:
+            row = {
+                "t": round(now, 3),
+                "x": round(w.x, 3),
+                "z": round(w.z, 3),
+                "yaw": round(w.yaw, 1),
+                "pan": w.servo - w.servo_center,
+                "moving": w.motion != Motion.STOP,
+                "light": w.light,
+                "bumps": w.bumps,
+            }
+        det_t, dets = w.last_dets
+        if det_t > self._det_t:
+            self._det_t = det_t
+            row["dets"] = [[round(v, 3) for v in (d.cx, d.cy, d.w, d.h, d.conf)] for d in dets]
+        row.update(phase=status["phase"], msg=status["message"])
+        new = [e for e in status["events"] if e not in self._seen]  # 事件带时间戳，不会重复
+        if new:
+            row["events"] = new
+            self._seen.update(new)
+        if recording:
+            row["rec"] = recording
+        self._write(row)
+
+    def _write(self, row: dict) -> None:
+        self.f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        self.f.flush()
+
+    def close(self) -> None:
+        self.f.close()
 
 
 class MockLink:
