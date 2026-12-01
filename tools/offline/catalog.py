@@ -34,8 +34,6 @@ CRUISE_SPEED = 75
 
 WALL_DELTA_DEFAULT = 150  # 没测红外对比度时的虚拟墙灵敏度
 
-LEG_TURN_DEG = 135  # 一段直线走完：掉头再偏 45°，左右交替，像扇子一样来回扫
-FORWARD_MPS = 0.17  # 巡航速度 75 约 0.17 m/s（nav/speed.py 粗测），用来把「走几米」换成秒
 
 FROZEN_S = 1.5  # 画面这么久不动 = 卡住，让固件避障（模拟器 20/20 用的就是 1.5 s）
 

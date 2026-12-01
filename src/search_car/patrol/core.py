@@ -28,6 +28,7 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
         self, actuator: Actuator, cfg: PatrolConfig | None = None, log: Callable | None = None
     ):
         self.act, self.cfg = actuator, cfg or PatrolConfig()
+        self.sweeps, self.sweeps_done = 0, 0  # start(sweeps=…) 设定：只扫几整圈
         self._log = log or (lambda msg: None)
         self._lock = threading.RLock()
         self._frames: list[tuple[float, list[Detection], object]] = []
@@ -51,8 +52,10 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
         self.armed = False
 
     # ---------------- 对外接口 ----------------
-    def start(self, now: float) -> None:
+    def start(self, now: float, sweeps: int = 0) -> None:
+        """开始巡检。sweeps > 0：所有方向扫满 sweeps 整圈还没找到就结束（NOT_FOUND）。"""
         with self._lock:
+            self.sweeps, self.sweeps_done = max(0, int(sweeps)), 0
             self.s = _State()
             self.heading, self._rot = 0.0, None
             self.coverage.reset()

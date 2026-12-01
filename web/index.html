@@ -86,6 +86,24 @@
             <span>Lights</span><b id="aLights">–</b>
           </div>
           <button class="primary" id="btnPatrol">Start patrol</button>
+          <div class="roam" id="roamBox">
+            <div class="roam-h"><b>Find the mannequin</b><span class="tag" id="roamTag">idle</span></div>
+            <div class="seg" id="roamStages">
+              <button data-stage="1" class="on">1 · In place</button>
+              <button data-stage="2">2 · While moving</button>
+              <button data-stage="3">3 · Avoid + search</button>
+            </div>
+            <label class="roam-leg">Move <input type="number" id="roamLeg" min="0.3" max="3" step="0.1" value="1"> m between scans <small>(stage 2 / 3)</small></label>
+            <div class="kv">
+              <span>Phase</span><b id="roamPhase">–</b>
+              <span>Time</span><b id="roamTime">–</b>
+              <span>Seen at</span><b id="roamSeen">–</b>
+              <span>Spot</span><b id="roamSpot">–</b>
+              <span>Rounds</span><b id="roamRounds">–</b>
+            </div>
+            <button class="primary" id="btnRoam">Start</button>
+            <pre class="roam-log" id="roamLog"></pre>
+          </div>
         </div>
       </div>
     </div>
@@ -195,5 +213,6 @@
   <div id="scrim"></div>
 </div>
 <script src="app.js"></script>
+  <script src="roam.js"></script>
 </body>
 </html>

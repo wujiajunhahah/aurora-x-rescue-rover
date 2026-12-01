@@ -1,0 +1,305 @@
+"""找人偶：一个指令、三个阶段，路径一样，只差「怎么挪到下一个地方」。
+
+stage 1 原地找：原地把所有方向扫全（巡检：舵机 4 个视点 × 车身每次转 90°），看到 → 对准 → 靠近 → 停。
+stage 2 走着找：原地扫满一整圈 → 没有 → 转 leg_turn_deg → 直走 leg_m（摄像头边走边左右扫）→ 再扫一整圈 …
+stage 3 避障找：和 2 完全一样，只是「直走」换成固件避障巡航（自己躲障碍物、后退转向）。
+走的途中看到目标 → 停下交给巡检（扫、对准、靠近）。stage 0 = 只避障巡航不找（避障 / 架空测试用）。
+
+只经控制台 HTTP 接口（console_client.api）说话，不知道终端、网页、记录文件：
+终端（tools/find.py）在前台调 run()；网页控制台在后台线程跑同一个 Roam，status() 显示、stop() 停。
+"""
+
+# ruff: noqa: E501  中文注释和日志不拆行
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .console_client import api, frame_jpeg
+
+DONE = ("ARRIVED", "LOCKED", "NOT_FOUND", "ABORTED")
+STAGES = {
+    0: "cruise only",
+    1: "search in place",
+    2: "search while moving",
+    3: "avoid obstacles + search",
+}
+
+
+@dataclass
+class RoamConfig:
+    stage: int = 1
+    seconds: float = 300.0  # 一轮最多多久
+    leg_m: float = 1.0  # stage 2/3：两个扫描点之间走多远
+    leg_turn_deg: float = 90.0  # 扫完一圈后转多少再走（同一方向：走一个方形，回到起点附近）
+    forward_mps: float = 0.17  # 速度 75 约 0.17 m/s（粗测），把米换成秒
+    speed: int = 75  # stage 3 / 0 固件巡航速度
+    wall: int = 0  # stage 3 虚拟墙灵敏度（0 = 不贴胶带）
+    rotate_deg_per_s: float = 213.0  # 真车标定的原地转速（config/patrol.json）
+    sweep_views: tuple[int, ...] = ()  # 走的途中舵机来回扫的角度（空 = 正对前方）
+    sweep_dwell_s: float = 0.6  # 走的途中每个视点停多久（约 4 帧）
+    stall_change: float = 2.0  # stage 3：同一视点前后画面平均灰度差小于它 = 车被顶住了
+    min_conf: float = 0.45  # 走的途中置信度至少这么高才停下交给巡检
+    record: bool = True  # 每轮自动录像（控制台 /api/record）
+
+
+@dataclass
+class RoamResult:
+    result: str | None = None  # ARRIVED / NOT_FOUND / ABORTED …；None = 没结束（时间到、被停）
+    found_s: float | None = None  # 第一次看到目标是第几秒
+    seconds: float = 0.0
+    stations: int = 0  # 扫了几个地方（stage 1 = 1）
+    turns: int = 0  # 换地方时转了几次
+    handoffs: int = 0  # 走的途中看到目标、停下交给巡检几次
+    avoid_requests: int = 0  # stage 3：画面不动 → 让固件避障几次
+    frames: int = 0
+    video: str | None = None
+    stop_reason: str = ""
+    events: list[str] = field(default_factory=list)
+
+
+class Roam:
+    def __init__(self, base: str, cfg: RoamConfig, frames_dir: Path | None = None, on_event=None):
+        self.base, self.cfg, self.frames_dir = base, cfg, frames_dir
+        self.on_event = on_event or (lambda line: None)
+        self.res = RoamResult()
+        self.phase = "IDLE"
+        self._halt = threading.Event()
+        self._t0 = 0.0
+        self._last_save = -1.0
+
+    # ---------- 给网页 / 终端 ----------
+    def stop(self) -> None:
+        self._halt.set()
+
+    def status(self) -> dict:
+        r = self.res
+        return {
+            "stage": self.cfg.stage,
+            "stage_name": STAGES.get(self.cfg.stage, "?"),
+            "phase": self.phase,
+            "t": round(time.monotonic() - self._t0, 1) if self._t0 else 0.0,
+            "found_s": r.found_s,
+            "stations": r.stations,
+            "turns": r.turns,
+            "handoffs": r.handoffs,
+            "result": r.result,
+            "video": r.video,
+            "events": r.events[-12:],
+        }
+
+    # ---------- 主流程 ----------
+    def run(self) -> RoamResult:
+        r = self.res
+        self._t0 = time.monotonic()
+        if self.frames_dir:
+            self.frames_dir.mkdir(parents=True, exist_ok=True)
+        if self.cfg.record:
+            r.video = api(self.base, "/api/record", {"on": True}).get("file")
+            self._log(f"recording {r.video}")
+        self._log(f"stage {self.cfg.stage}: {STAGES.get(self.cfg.stage, '?')}")
+        try:
+            self._mission()
+        finally:
+            for path, body in (
+                ("/api/patrol", {"action": "stop"}),
+                ("/api/cruise", {"action": "stop"}),
+                ("/api/release", {}),
+            ):
+                try:
+                    api(self.base, path, body)
+                except OSError:
+                    pass
+            if r.video:
+                try:
+                    api(self.base, "/api/record", {"on": False})
+                except OSError:
+                    pass
+            r.seconds = round(time.monotonic() - self._t0, 1)
+            self.phase = r.result or "STOPPED"
+            self._log(f"done: {r.result or 'stopped'} {r.stop_reason}".rstrip())
+        return r
+
+    def _left(self) -> float:
+        return self.cfg.seconds - (time.monotonic() - self._t0)
+
+    def _mission(self) -> None:
+        c, r = self.cfg, self.res
+        if c.stage == 0:  # 只避障巡航（测试用）
+            self._move(c.seconds, seek=False)
+            return
+        if c.stage == 1:  # 原地一直扫，直到到达
+            r.stations = 1
+            self._finish(self._patrol(sweeps=0))
+            return
+        first = True
+        while not self._halt.is_set() and self._left() > 0:
+            r.stations += 1
+            p = self._patrol(sweeps=1)  # 这个地方：所有方向扫满一圈
+            if p.get("phase") in ("ARRIVED", "LOCKED", "ABORTED") or self._halt.is_set():
+                self._finish(p)
+                return
+            if not first:  # 第一段沿着车头直走，之后每段先转 leg_turn_deg
+                self._turn(c.leg_turn_deg)
+            first = False
+            self._move(c.leg_m / c.forward_mps, seek=True)  # 看到目标会提前停下，回到上面扫
+        r.stop_reason = r.stop_reason or ("stopped" if self._halt.is_set() else "time up")
+
+    def _finish(self, p: dict) -> None:
+        self.res.result = p.get("phase") if p.get("phase") in DONE else None
+        self.res.stop_reason = p.get("message", "")
+
+    # ---------- 原地扫（巡检）----------
+    def _patrol(self, sweeps: int) -> dict:
+        """开巡检：sweeps=1 扫满一整圈没找到就结束（NOT_FOUND）；0 = 一直扫到到达 / 停止 / 时间到。"""
+        r = api(self.base, "/api/patrol", {"action": "start", "calibrate": False, "sweeps": sweeps})
+        if not r.get("ok"):
+            raise RuntimeError(f"控制台拒绝开始巡检：{r}")
+        last, p = "", {}
+        while not self._halt.is_set() and self._left() > 0:
+            time.sleep(0.4)
+            p = api(self.base, "/api/status")["patrol"]
+            self.phase = p["phase"]
+            if p["phase"] in ("CONFIRM", "ALIGN", "APPROACH") and self.res.found_s is None:
+                self.res.found_s = round(time.monotonic() - self._t0, 1)
+            msg = f"{p['phase']}: {p['message']}"
+            if msg != last:
+                self._log(f"  {msg}")
+                last = msg
+            if p["phase"] in DONE:
+                break
+        api(self.base, "/api/patrol", {"action": "stop"})
+        return p
+
+    # ---------- 换地方 ----------
+    def _move(self, seconds: float, seek: bool) -> bool:
+        """走 seconds 秒：stage 2 直走（连续前进脉冲），stage 3 / 0 固件避障巡航；摄像头左右扫。
+        seek 时看到目标就停，返回 True。"""
+        c, r = self.cfg, self.res
+        cruise = c.stage in (0, 3)
+        self.phase = "CRUISE" if cruise else "MOVE"
+        if cruise and not api(
+            self.base, "/api/cruise", {"action": "start", "speed": c.speed, "wall": c.wall}
+        ).get("ok"):
+            raise RuntimeError("控制台拒绝巡航（急停中？）")
+        self._log(
+            f"{'cruise (firmware avoids obstacles)' if cruise else 'drive straight'} ~{seconds * c.forward_mps:.1f} m, camera sweeping"
+        )
+        views = list(c.sweep_views) or [None]
+        vi, last_at, still = 0, {}, 0
+        self._servo(views[0])
+        t_end = time.monotonic() + max(0.0, min(seconds, self._left()))
+        view_until, pulse_until = time.monotonic() + c.sweep_dwell_s, 0.0
+        try:
+            while not self._halt.is_set():
+                now = time.monotonic()
+                if now >= t_end:
+                    return False
+                if (
+                    not cruise and now >= pulse_until
+                ):  # 直走：一个脉冲做完再发下一个（单个 ≤ 1000 ms）
+                    ms = int(min(800, (t_end - now) * 1000))
+                    if ms >= 60:
+                        api(self.base, "/api/pulse", {"motion": "forward", "ms": ms})
+                        pulse_until = now + ms / 1000 + 0.05
+                time.sleep(0.15)
+                now = time.monotonic()
+                st = api(self.base, "/api/status")
+                if st["control"]["estopped"] or (cruise and not st["control"].get("cruise")):
+                    r.stop_reason = "stopped by the console (e-stop / WiFi lost)"
+                    self._log(r.stop_reason)
+                    self._halt.set()
+                    return False
+                self._save_frame()
+                if now >= view_until:  # 摄像头扫到下一个视点；巡航时顺便看车是不是被顶住了
+                    if cruise and (st["stream"].get("frame_age") or 9) < 0.5:
+                        cur = _small(frame_jpeg(self.base))
+                        prev = last_at.get(vi)
+                        still = (
+                            still + 1
+                            if prev is not None and abs(cur - prev).mean() < c.stall_change
+                            else 0
+                        )
+                        last_at[vi] = cur
+                        if still >= 2:  # 两个视点都和上一圈一样：车没在走（超声波测不到的东西挡着）
+                            api(self.base, "/api/cruise", {"action": "avoid"})
+                            r.avoid_requests += 1
+                            self._log("picture unchanged at 2 views -> asked the firmware to avoid")
+                            still, last_at = 0, {}
+                    vi = (vi + 1) % len(views)
+                    self._servo(views[vi])
+                    view_until = now + c.sweep_dwell_s
+                dets = [
+                    x
+                    for x in st["detector"].get("detections", [])
+                    if x.get("conf", 0) >= c.min_conf
+                ]
+                if seek and dets:
+                    best = max(dets, key=lambda x: x["conf"])
+                    r.found_s = r.found_s or round(now - self._t0, 1)
+                    r.handoffs += 1
+                    self._log(
+                        f"target seen while moving (conf {best['conf']:.2f}) -> stop and scan here"
+                    )
+                    return True
+            return False
+        finally:
+            try:
+                api(
+                    self.base,
+                    *(("/api/cruise", {"action": "stop"}) if cruise else ("/api/release", {})),
+                )
+            except OSError:
+                pass
+
+    def _turn(self, deg: float) -> None:
+        """原地转 deg（正 = 右），按标定转速换成脉冲。"""
+        c = self.cfg
+        self.phase = "TURN"
+        total = round(abs(deg) / c.rotate_deg_per_s * 1000)
+        motion = "rotate_right" if deg > 0 else "rotate_left"
+        for ms in chunks(total, 900):  # 控制台单个脉冲最多 1000 ms
+            api(self.base, "/api/pulse", {"motion": motion, "ms": ms})
+            time.sleep(ms / 1000 + 0.15)
+        time.sleep(0.4)
+        self.res.turns += 1
+        self._log(f"turned {deg:+.0f} deg ({total} ms) to the next spot")
+
+    # ---------- 小工具 ----------
+    def _servo(self, angle: int | None) -> None:
+        if angle is not None:
+            api(self.base, "/api/servo", {"angle": angle})
+
+    def _save_frame(self) -> None:
+        if not self.frames_dir:
+            return
+        t = time.monotonic() - self._t0
+        if t - self._last_save < 0.5:
+            return
+        self.res.frames += 1
+        (self.frames_dir / f"{self.res.frames:04d}_{t:05.1f}s.jpg").write_bytes(
+            frame_jpeg(self.base)
+        )
+        self._last_save = t
+
+    def _log(self, msg: str) -> None:
+        line = f"{time.monotonic() - self._t0:6.1f}s {msg}"
+        self.res.events.append(line)
+        self.on_event(line)
+
+
+def chunks(total_ms: int, most: int) -> list[int]:
+    """把 total_ms 拆成每段不超过 most 的整数毫秒，和等于 total_ms（≤ 0 → 空）。
+    （原来用浮点余数循环：633.8 ms 发完 633 剩 0.8，int 成 0 就死循环。）"""
+    n = -(-max(total_ms, 0) // most)
+    return [total_ms // n + (1 if i < total_ms % n else 0) for i in range(n)] if n else []
+
+
+def _small(jpeg: bytes):
+    import cv2
+    import numpy as np
+
+    g = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    return cv2.resize(g, (32, 24), interpolation=cv2.INTER_AREA).astype("float32")

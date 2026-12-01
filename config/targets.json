@@ -34,10 +34,11 @@
       "arrive_box_h": 0.95,
       "arrive_frames": 2,
       "final_steps": 4,
-      "detect_prob": 0.55,
+      "detect_prob": 0.45,
       "servo_settle_s": 0.3,
       "body_settle_s": 0.45,
-      "view_step": 50,
+      "view_count": 4,
+      "body_step_deg": 90,
       "backoff_ms": 300
     }
   },

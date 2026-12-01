@@ -1,0 +1,86 @@
+"""网页控制台的「避障搜索」：在后台线程里跑 Roam，给网页 start / stop / status。
+
+只做三件事：起线程、转发状态、一轮结束后在实验总表（explog）记一行。搜索逻辑在 roam.py。
+Roam 经 HTTP 访问控制台自己（和终端工具走同一套接口），所以这里只需要控制台的地址。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from . import explog
+from .console_client import ROOT
+from .roam import Roam
+from .settings import load_roam_config
+
+
+class RoamRunner:
+    def __init__(self, target: str):
+        self.target = target
+        self.roam: Roam | None = None
+        self.thread: threading.Thread | None = None
+        self.rounds = 0
+        self.last: dict = {}  # 上一轮的结果（网页显示）
+        self.error = ""
+
+    @property
+    def running(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self, base: str, **options) -> bool:
+        if self.running:
+            return False
+        folder = ROOT / "captures" / "sessions" / time.strftime("web_%Y%m%d_%H%M%S")
+        cfg = load_roam_config(self.target, **options)
+        self.roam = Roam(base, cfg, folder / "frames")
+        self.error = ""
+        self.thread = threading.Thread(target=self._run, args=(folder,), name="roam", daemon=True)
+        self.thread.start()
+        return True
+
+    def stop(self) -> None:
+        if self.roam is not None:
+            self.roam.stop()
+
+    def status(self) -> dict:
+        live = self.roam.status() if self.roam is not None else {"phase": "IDLE", "events": []}
+        return {
+            "running": self.running,
+            "rounds": self.rounds,
+            "last": self.last,
+            "error": self.error,
+            **live,
+        }
+
+    def _run(self, folder) -> None:
+        roam = self.roam
+        try:
+            r = roam.run()
+        except Exception as exc:  # noqa: BLE001  搜索出错不能拖垮控制台
+            self.error = f"{type(exc).__name__}: {exc}"[:200]
+            return
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "events.txt").write_text("\n".join(r.events))
+        self.rounds += 1
+        n = explog.record(
+            "web console",
+            self.target,
+            r.result or "STOPPED",
+            r.seconds,
+            folder,
+            video=r.video,
+            found_s=r.found_s,
+            note=r.stop_reason,
+            stage=roam.cfg.stage,
+            turns=r.turns,
+            stations=r.stations,
+            handoffs=r.handoffs,
+        )
+        self.last = {
+            "n": n,
+            "result": r.result,
+            "seconds": r.seconds,
+            "found_s": r.found_s,
+            "video": r.video,
+        }

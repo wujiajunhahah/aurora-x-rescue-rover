@@ -12,12 +12,15 @@ import os
 import statistics
 import subprocess
 import time
+from dataclasses import asdict
 from pathlib import Path
 
-from search_car.console_client import ROOT, api, frame_jpeg
-from search_car.nav.console_robot import ConsoleRobotConfig
+from search_car import explog
+from search_car.console_client import ROOT, api
+from search_car.roam import Roam
+from search_car.settings import load_roam_config
 
-from .catalog import CRUISE_SPEED, FORWARD_MPS, FROZEN_S, LEG_TURN_DEG, TARGET
+from .catalog import CRUISE_SPEED, TARGET
 from .session import Quit, Session
 
 
@@ -118,167 +121,25 @@ def step_firmware(s: Session, d: Path) -> dict:
     return res
 
 
-def _small(jpeg: bytes):
-    import cv2
-    import numpy as np
-
-    g = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
-    return cv2.resize(g, (32, 24), interpolation=cv2.INTER_AREA).astype("float32")
-
-
-SCAN_GIVE_UP_S = 8.0  # 巡检原地扫描（SCAN / TURN）连续这么久没锁定目标：交回巡航，边走边找
-
-
-def _patrol_until_lost(base: str, seconds: float, log) -> dict:
-    """开巡检，直到到达 / 结束 / 原地扫描超过 SCAN_GIVE_UP_S；返回巡检状态（result 为空 = 交回巡航）。"""
-    r = api(base, "/api/patrol", {"action": "start", "calibrate": False})
-    if not r.get("ok"):
-        raise RuntimeError(f"控制台拒绝开始巡检：{r}")
-    t_end, scan_since, last = time.monotonic() + max(seconds, 10.0), None, ""
-    p: dict = {}
-    while time.monotonic() < t_end:
-        time.sleep(0.5)
-        p = api(base, "/api/status")["patrol"]
-        msg = f"{p['phase']}: {p['message']}"
-        if msg != last:
-            log(f"  {msg}")
-            last = msg
-        if p["phase"] in ("ARRIVED", "LOCKED", "NOT_FOUND", "ABORTED"):
-            break
-        if p["phase"] in ("SCAN", "TURN"):
-            scan_since = scan_since or time.monotonic()
-            if time.monotonic() - scan_since >= SCAN_GIVE_UP_S:
-                p = {
-                    **p,
-                    "result": None,
-                    "message": f"scanned in place {SCAN_GIVE_UP_S:.0f} s without a lock",
-                }
-                break
-        else:
-            scan_since = None
-    api(base, "/api/patrol", {"action": "stop"})
-    return p
-
-
-def _leg_turn(s: Session, base: str, direction: int) -> int:
-    """一段直线走完：停巡航，原地转 LEG_TURN_DEG（direction +1 右 / -1 左），再接着巡航。返回脉冲毫秒。"""
-    from search_car.settings import load_patrol_config
-
-    rate = load_patrol_config(TARGET).rotate_deg_per_s  # 真车标定的转速（config/patrol.json）
-    api(base, "/api/cruise", {"action": "stop"})
-    time.sleep(0.4)
-    total = round(LEG_TURN_DEG / rate * 1000)
-    motion = "rotate_right" if direction > 0 else "rotate_left"
-    for ms in _chunks(total, 900):  # 控制台单个脉冲最多 1000 ms
-        api(base, "/api/pulse", {"motion": motion, "ms": ms})
-        time.sleep(ms / 1000 + 0.15)
-    time.sleep(0.4)
-    api(base, "/api/cruise", {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta})
-    return total
-
-
-def _chunks(total_ms: int, most: int) -> list[int]:
-    """把 total_ms 拆成每段不超过 most 的整数毫秒，和等于 total_ms（≤ 0 → 空）。
-    （原来用浮点余数循环：633.8 ms 发完 633 剩 0.8，int 成 0 就死循环。）"""
-    n = -(-max(total_ms, 0) // most)
-    return [total_ms // n + (1 if i < total_ms % n else 0) for i in range(n)] if n else []
-
-
 def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
-    """方案 D 的电脑一侧：开固件巡航，每 0.2 s 看一眼：画面不动 1.5 s → 让固件避障；
-    seek 时看到人偶（置信度够）→ 停巡航、交给巡检对准靠近停车。画面每 0.5 s 存一张。
-    --leg L（米）：直线巡航约 L 米就掉头再偏 45°、左右交替（按时间推算，固件自己避障的转向电脑看不到）。"""
-
+    """跑一轮（逻辑在 search_car.roam，这里只接终端、记录文件夹和会话参数）。
+    seek=True：stage 3 避障找人偶；False：stage 0 只避障巡航（架空 / 避障 / 虚拟墙测试），不扫、不录像。"""
     base = s.ensure_console()
-    (d / "frames").mkdir(parents=True, exist_ok=True)
-    rc = ConsoleRobotConfig()
-    ev: list[str] = []
-    t0 = time.monotonic()
-
-    def log(msg: str) -> None:
-        ev.append(f"{time.monotonic() - t0:6.1f}s {msg}")
-        print(f"    {ev[-1]}", flush=True)
-
-    video = None
-    if seek:  # 找人偶的每一轮都自动录像（captures/recordings/，视频不入库）
-        video = api(base, "/api/record", {"on": True}).get("file")
-    r = api(base, "/api/cruise", {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta})
-    if not r.get("ok"):
-        raise RuntimeError(f"控制台拒绝巡航：{r}")
-    if video:
-        log(f"recording {video}")
-    log(f"cruise on (speed {CRUISE_SPEED}, wall delta {s.wall_delta})")
-    res: dict = {"found_s": None, "avoid_requests": 0, "frames": 0, "leg_turns": 0, "video": video}
-    prev, frozen_since, last_save = None, None, -1.0
-    leg_s = (getattr(s.args, "leg", 0) or 0) / FORWARD_MPS  # 0 = 不掉头
-    leg_start, turn_dir = time.monotonic(), 1
-    try:
-        while time.monotonic() - t0 < seconds:
-            time.sleep(0.2)
-            now = time.monotonic() - t0
-            st = api(base, "/api/status")
-            if st["control"]["estopped"] or not st["control"].get("cruise"):
-                log("cruise stopped by the console (estop / WiFi lost)")
-                break
-            jpeg = frame_jpeg(base)
-            if now - last_save >= 0.5:
-                res["frames"] += 1
-                (d / "frames" / f"{res['frames']:04d}_{now:05.1f}s.jpg").write_bytes(jpeg)
-                last_save = now
-            cur = _small(jpeg)
-            fresh = (st["stream"].get("frame_age") or 9) < 0.5
-            if prev is not None and fresh and abs(cur - prev).mean() < rc.stall_change:
-                frozen_since = now if frozen_since is None else frozen_since
-                if now - frozen_since >= FROZEN_S:
-                    api(base, "/api/cruise", {"action": "avoid"})
-                    res["avoid_requests"] += 1
-                    log(f"picture frozen {now - frozen_since:.1f} s -> asked the firmware to avoid")
-                    frozen_since = None
-            else:
-                frozen_since = None
-            prev = cur
-            if leg_s and time.monotonic() - leg_start >= leg_s:
-                ms = _leg_turn(s, base, turn_dir)
-                res["leg_turns"] += 1
-                log(
-                    f"leg {s.args.leg:g} m done -> turned {'right' if turn_dir > 0 else 'left'} {LEG_TURN_DEG} deg ({ms} ms), cruise again"
-                )
-                turn_dir, leg_start, prev, frozen_since = -turn_dir, time.monotonic(), None, None
-                continue
-            dets = [
-                x for x in st["detector"].get("detections", []) if x.get("conf", 0) >= rc.min_conf
-            ]
-            if seek and dets:
-                best = max(dets, key=lambda x: x["conf"])
-                res["found_s"] = res["found_s"] or round(now, 1)
-                log(f"target seen (conf {best['conf']:.2f}) -> stop cruise, patrol takes over")
-                api(base, "/api/cruise", {"action": "stop"})
-                p = _patrol_until_lost(base, seconds - now, log)
-                res["patrol"] = {k: p.get(k) for k in ("result", "message", "elapsed", "phase")}
-                res["handoffs"] = res.get("handoffs", 0) + 1
-                if p.get("result") == "ARRIVED" or time.monotonic() - t0 >= seconds:
-                    break
-                # 原地扫不到 / 跟丢：回去巡航，边走边找（固件巡航自己会避障、后退）
-                api(
-                    base,
-                    "/api/cruise",
-                    {"action": "start", "speed": CRUISE_SPEED, "wall": s.wall_delta},
-                )
-                log("patrol gave up in place -> back to cruise, searching while moving")
-                prev, frozen_since, leg_start = None, None, time.monotonic()
-    finally:
-        try:
-            api(base, "/api/cruise", {"action": "stop"})
-        except OSError:
-            s.estop()
-        if video:
-            try:
-                api(base, "/api/record", {"on": False})
-            except OSError:
-                pass
-        res["seconds"] = round(time.monotonic() - t0, 1)
-        res["events"] = ev
-        (d / "events.txt").write_text("\n".join(ev))
+    extra = {"leg_m": getattr(s.args, "leg", 0) or 1.0} if seek else {"sweep_views": ()}
+    cfg = load_roam_config(
+        TARGET,
+        stage=3 if seek else 0,
+        seconds=seconds,
+        speed=CRUISE_SPEED,
+        wall=s.wall_delta,
+        record=seek,
+        **extra,
+    )
+    rr = Roam(base, cfg, d / "frames", on_event=lambda line: print(f"    {line}", flush=True)).run()
+    (d / "events.txt").write_text("\n".join(rr.events))
+    res = asdict(rr)
+    res["leg_turns"] = rr.turns
+    res["patrol"] = {"result": rr.result, "message": rr.stop_reason}
     return res
 
 
@@ -414,6 +275,18 @@ def step_demo(s: Session, d: Path) -> dict:
         row["bumps_seen"] = s.ask_num("车身碰到东西几次：", 0)
         row["note"] = s.ask("随手记一句（回车跳过）：", "")
         rows.append(row)
+        explog.record(
+            "demo",
+            TARGET,
+            p.get("result") or "NOT ARRIVED",
+            r["seconds"],
+            d / f"{k:02d}",
+            video=r.get("video"),
+            found_s=r["found_s"],
+            bumps=row.get("bumps_seen"),
+            note=row.get("note", ""),
+            leg_turns=r.get("leg_turns", 0),
+        )
         s.data["steps"]["demo"]["result"] = {"rows": rows}
         s.save()  # 每轮做完就写盘
         seen = f"看到人偶 {r['found_s']} s" if r["found_s"] else "没看到人偶"

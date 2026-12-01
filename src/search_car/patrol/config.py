@@ -32,6 +32,8 @@ class PatrolConfig:
     frame_latency_s: float = 0.2  # 画面从拍摄到电脑收到的延迟（迟到的旧画面另由 stale_max_s 过滤）
     # ---- 扫描 ----
     viewpoints: tuple[int, ...] = (35, 62, 90, 118, 145)
+    view_count: int = 0  # >0：视点数固定，均匀铺在「中心 ± view_half」（对称）；0 = 按 view_step
+    view_half: int = 55  # 左右各扫多大（舵机角度，相对中心）
     view_step: int = 27  # 视点间隔（按舵机中心自动排视点）；视场 61°，取 50 = 3 个视点
     servo_settle_s: float = 0.25
     body_settle_s: float = 0.35
@@ -64,6 +66,10 @@ class PatrolConfig:
     residual_done: float = 0.05
     # ---- 对准 ----
     align_gain: float = 0.8  # 每步只转误差的 80%，避免来回过冲
+    # 对准时摄像头继续盯着目标（旧做法舵机先回正：侧面 ±55° 发现的目标出了画面，车身盲转常跟丢）。
+    # 车身每转 deg，舵机往回转 align_follow × deg：取 0.5 时，转对了目标偏 0.5 deg，
+    # 转反了或转速估错 2 倍目标也只偏 1.5 deg（< 半个视场），下一帧再按实测重新瞄。0 = 旧做法
+    align_follow: float = 0.5
     align_deadband_deg: float = 6.0
     align_confirm_frames: int = 2
     # 每步最多转多少：≈ 一个 80 ms 脉冲（真车实测 15~18°），远小于半个视场，转速估错也甩不丢目标

@@ -101,7 +101,15 @@ class ScanPhase:
         self.s.sector += 1
         per_rev = math.ceil(360.0 / self.cfg.body_step_deg)
         swept = self.s.sector >= per_rev and self.coverage.residual() < self.cfg.residual_done
-        if self.cfg.keep_searching and (swept or self.s.sector >= 2 * per_rev):
+        if self.sweeps and (swept or self.s.sector >= 2 * per_rev):
+            # 调用方要求只扫 sweeps 整圈（边走边找：一个地方扫完一整圈就换地方）
+            self.sweeps_done += 1
+            if self.sweeps_done >= self.sweeps:
+                self._finish("NOT_FOUND", f"Scanned all directions {self.sweeps_done}x, no target")
+                return
+            self.coverage.reset()
+            self.s.sector = 0
+        elif self.cfg.keep_searching and (swept or self.s.sector >= 2 * per_rev):
             self.coverage.reset()
             self.s.sector = 0
             self._event("No target in a full sweep, searching again")

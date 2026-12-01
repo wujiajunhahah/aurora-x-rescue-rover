@@ -197,3 +197,9 @@ small, .note { color:var(--muted); font-size:11px; }
 .set.vol { display:flex; align-items:center; gap:10px; }
 .set.vol input[type=range] { flex:1; accent-color:#2f6bff; }
 .set.vol b { min-width:1.5em; text-align:right; }
+.roam { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.roam-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.roam-leg { display: block; margin: 8px 0; font-size: 13px; }
+.roam-leg input { width: 4em; }
+.roam-log { max-height: 9em; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; color: var(--text-secondary, #888); }
+button.danger { background: #d33; }

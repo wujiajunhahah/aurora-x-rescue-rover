@@ -72,7 +72,8 @@ class AlignPhase:
             self._finish("LOCKED", f"Target at {rel:+.0f} deg, camera pointed at it", None)
             return
         self.s.phase, self.s.align_steps, self.s.align_ok = "ALIGN", 0, 0
-        self._move_servo(self.cfg.servo_center)
+        follow = self.cfg.align_follow > 0
+        self._move_servo(self._servo_for(rel) if follow else self.cfg.servo_center)
         self._align_turn = None
         if abs(rel) <= self._deadband():
             self.s.message = f"Target at {rel:+.0f} deg, already facing it"
@@ -87,13 +88,15 @@ class AlignPhase:
         self.s.align_steps += 1
         where = f"Target at {e:+.0f} deg" if measured else f"Out of view, expected at {e:+.0f} deg"
         self.s.message = f"{where}, turning {deg:+.0f} (step {self.s.align_steps})"
+        if self.cfg.align_follow > 0:  # 车身转 deg，舵机往回转一部分：目标留在画面里
+            self._move_servo(self._servo_for(e - self.cfg.align_follow * deg))
         self._start_rotation(now, deg)
         self._align_turn = (e, self._last_turn_ms) if measured else None
         self._gate = max(self.cfg.confirm_max_jump_deg, 0.6 * abs(deg))
 
     def _on_align_frame(self, now: float, det: Detection | None, sig) -> None:
         expect = self.target_rel or 0.0
-        out_of_view = abs(expect) > 0.4 * self.cfg.hfov_deg
+        out_of_view = abs(expect - self._pan(self.s.servo)) > 0.4 * self.cfg.hfov_deg
         if det is not None and abs(self._rel_of(det) - expect) > self._gate:
             if out_of_view and det.conf >= self.cfg.min_conf:
                 # 以为目标还在画面外，画面里却有一个很确定的目标：
@@ -105,13 +108,21 @@ class AlignPhase:
                 det = None  # 离预计方位太远：多半是误检
         if det is None:
             self.s.align_ok = 0  # 「稳住」要连续几帧都看到，零星误检凑不出来
+            aim = self._servo_for(expect)
+            if out_of_view and self.cfg.align_follow > 0 and aim != self.s.servo:
+                # 预计方位在画面外、但舵机够得着：先转摄像头去看，不转车身
+                # （最小一个转动脉冲可能就有 30° 多，车身去「找」会来回甩）
+                self._move_servo(aim)
+                self._wait(now, self.cfg.servo_settle_s)
+                self.s.message = f"Out of view, looking at {expect:+.0f} deg"
+                return
             if out_of_view and self.s.align_steps < self.cfg.align_max_steps:
                 self._align_step(now, expect, measured=False)  # 目标预计还在画面外：接着朝它转
             else:
                 self._missed(now, det, "Target lost while aligning")
             return
         self.s.last_seen, self._gate = now, self.cfg.confirm_max_jump_deg
-        e = self._rel_of(det)  # 舵机在中心：就是目标相对车头的方位
+        e = self._rel_of(det)  # 目标相对车头的方位（舵机不在中心也对：已加上舵机的方位）
         self.target_rel = e
         self._learn_turn_rate(e)
         if abs(e) <= self._deadband():

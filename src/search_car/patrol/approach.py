@@ -22,6 +22,7 @@ class ApproachPhase:
         self._event(msg)
         self.s.phase, self.s.approach_steps, self.s.stall, self.s.blind = "APPROACH", 0, 0, 0
         self.s.full, self.s.final_left, self._recent_e = 0, -1, []
+        self._move_servo(self.cfg.servo_center)  # 靠近按画面中心 = 车头算偏差（对准时舵机可能偏）
         self._arm(self.cfg.arrive_cm)
         self.act.signal("approach")
         self._forward(now)
@@ -51,7 +52,9 @@ class ApproachPhase:
                 self.s.stall = 0 if moved else self.s.stall + 1
                 if not moved:
                     self._event(f"No movement after forward step (diff {diff:.4f} < {thr:.4f})")
-                if self.s.stall >= self.cfg.stall_confirm:
+                # 已经很近、在盲走（只拍到腿）：一次没走动就是固件闸门在设定距离停住了
+                need = 1 if self.s.blind else self.cfg.stall_confirm
+                if self.s.stall >= need:
                     msg = "Arrived: stopped at the set distance"
                     self._finish("ARRIVED", msg, signal="arrived")
                     return
@@ -62,13 +65,17 @@ class ApproachPhase:
             self._final_step(now)
             return
         if det is None:
-            if (
-                self.last_size >= self.cfg.close_size
-                and self.s.blind < self.cfg.approach_blind_steps
-            ):
-                self.s.blind += 1
-                self._forward(now)  # 太近只拍到腿：慢慢再走，固件闸门会在设定距离停住
-                self.s.message = "Very close, creeping forward"
+            if self.last_size >= self.cfg.close_size:
+                if self.s.blind < self.cfg.approach_blind_steps:
+                    self.s.blind += 1
+                    self._forward(now)  # 太近只拍到腿：慢慢再走，固件闸门会在设定距离停住
+                    self.s.message = "Very close, creeping forward"
+                    return
+                # 框已经大到 close_size 又盲走完了：车就在目标跟前，只是近得看不见了。
+                # 判丢失会回头重扫（2026-11-30 17:52：已经到了却又去找）；这是到达，不是丢失
+                self.act.stop()
+                msg = "Arrived: too close to see, crept the last steps"
+                self._finish("ARRIVED", msg, "arrived")
             elif self._gone(now):
                 self._approach_lost(now, "Target lost while approaching")
             return

@@ -32,6 +32,15 @@ def load_camera_flip(path: Path = ROOT / "config" / "camera.json") -> str:
     return flip if flip in FLIPS else "none"
 
 
+def load_roam_config(target: str, **overrides):
+    """避障搜索配置：转速、扫描视点、置信度门槛取自目标的巡检配置，其余默认，再按 overrides 改。"""
+    from .roam import RoamConfig
+
+    p = load_patrol_config(target)
+    base = dict(rotate_deg_per_s=p.rotate_deg_per_s, sweep_views=p.viewpoints, min_conf=p.min_conf)
+    return RoamConfig(**{**base, **overrides})
+
+
 def load_patrol_config(
     target: str = "person", path: Path | None = ROOT / "config" / "patrol.json"
 ) -> PatrolConfig:
@@ -44,7 +53,12 @@ def load_patrol_config(
             if hasattr(cfg, k):
                 setattr(cfg, k, tuple(v) if isinstance(v, list) else v)
     if "viewpoints" not in data:  # 扫描视点跟着舵机中心走
-        cfg.viewpoints = viewpoints_around(cfg.servo_center, step=cfg.view_step)
+        lo, hi = cfg.servo_center - cfg.view_half, cfg.servo_center + cfg.view_half  # 左右对称
+        if cfg.view_count > 1:
+            n = cfg.view_count
+            cfg.viewpoints = tuple(round(lo + (hi - lo) * k / (n - 1)) for k in range(n))
+        else:
+            cfg.viewpoints = viewpoints_around(cfg.servo_center, lo=lo, hi=hi, step=cfg.view_step)
     if "rotate_sign" in data:  # 转向已经在真车上实测过：发现目标后不用再小转自检
         cfg.probe_direction = False
     return cfg

@@ -35,6 +35,7 @@ from .protocol import (
     encode_avoid_now,
     encode_wall,
 )
+from .roam_runner import RoamRunner
 from .settings import load_camera_flip, load_patrol_config, save_patrol_calibration  # noqa: F401
 from .targets import load_targets
 
@@ -53,6 +54,7 @@ MOTIONS = {
 
 class Handler(SimpleHTTPRequestHandler):
     app: App
+    roam: RoamRunner | None = None  # 网页「避障搜索」；没装（测试、旧入口）时控制台照常工作
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
@@ -69,7 +71,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/api/status":
-            return self._json(self.app.status())
+            roam = self.roam.status() if self.roam is not None else None
+            return self._json({**self.app.status(), "roam": roam})
         if path == "/api/stream":
             return self._stream()
         if path == "/api/log":  # 最近 400 条指令/巡检日志（完整记录在 captures/runs/）
@@ -123,7 +126,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json(
                         {"ok": self.app.calibrate(then_patrol=True), "calibrating": True}
                     )
-                self.app.patrol.start(time.monotonic())
+                self.app.patrol.start(time.monotonic(), sweeps=int(body.get("sweeps", 0)))
                 return self._json({"ok": True})
             self.app.cancel_calibration()
             self.app.patrol.stop("Stopped by user", by_user=True)
@@ -176,6 +179,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "no frame"}, 503)
             saved = save_snapshot(jpeg, CAPTURES / "snapshots")
             return self._json({"ok": True, "file": saved.name})
+        if path == "/api/roam":  # 网页上的「避障搜索」：start / stop
+            if self.roam is None:
+                return self._json({"ok": False, "error": "search runner not available"}, 404)
+            if body.get("action") == "start":
+                if ctl.estopped:
+                    return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+                if self.app.worker is None or self.app.worker.state != "ready":
+                    return self._json({"ok": False, "error": "detector not ready"}, 409)
+                opts = {k: body[k] for k in ("stage", "leg_m", "wall", "seconds") if k in body}
+                base = f"http://127.0.0.1:{self.server.server_port}"
+                return self._json({"ok": self.roam.start(base, **opts)})
+            self.roam.stop()
+            return self._json({"ok": True})
         if path == "/api/record":
             if body.get("on"):
                 return self._json({"ok": True, "file": self.app.recorder.start().name})
@@ -287,6 +303,7 @@ def main() -> None:
         log_runs=True if args.log else None,
     )
     Handler.app = app
+    Handler.roam = RoamRunner(args.target)
     app.start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True

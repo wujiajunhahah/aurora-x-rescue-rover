@@ -5,6 +5,7 @@
 
 import math
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -686,9 +687,11 @@ def test_stale_frame_after_servo_move_is_ignored():
 
 
 def test_confident_target_in_view_overrides_wrong_expectation():
-    """预计目标还在画面外（+96°，其实是旧画面算错的），画面里却稳稳看到它在 +16°：以画面为准。"""
+    """预计目标还在画面外（+96°，其实是旧画面算错的），画面里却稳稳看到它在 +16°：以画面为准。
+
+    旧做法（align_follow=0：对准时舵机回正）下的场景，这条逻辑两种做法都在用。"""
     act = _Recorder()
-    patrol = Patrol(act, _mannequin_cfg())
+    patrol = Patrol(act, replace(_mannequin_cfg(), align_follow=0.0))
     patrol.start(0.0)
     patrol._dir_known = True
     patrol._begin_align(0.0, 96.0)
@@ -734,3 +737,32 @@ def test_mannequin_arrives_visually_and_stops_wiggling_up_close():
     turns = [m for m in act.moves if m[0] == "rotate"]
     assert len(turns) <= 1, act.moves  # 单帧乱跳不再来回扭（真车这一段修正了 9 次）
     assert any("fills" in e for e in patrol.events)
+
+
+def test_align_keeps_the_camera_on_a_side_target():
+    """侧面 -55° 发现目标：对准时摄像头继续指着它（旧做法舵机回正，目标出画面跟丢）。"""
+    cfg = PatrolConfig(drive=True, viewpoints=(17, 54, 90, 127), servo_center=72)
+    patrol = Patrol(_Recorder(), cfg)
+    patrol.start(0.0)
+    patrol._dir_known = True
+    patrol._begin_align(0.0, -55.0)
+    # 第一步车身朝目标转 15°，舵机往回转一半：仍指向目标附近，而不是回到中心 72
+    assert patrol.s.servo < 72 - 30, patrol.s.servo
+    assert abs(patrol.s.servo - patrol._servo_for(-55.0 + 0.5 * 15)) <= 1
+
+
+def test_out_of_view_target_turns_the_camera_before_the_body():
+    """预计目标在画面外、舵机够得着：先转摄像头去看，不转车身（最小一个脉冲可能就有 30° 多）。"""
+    cfg = PatrolConfig(drive=True, viewpoints=(17, 54, 90, 127), servo_center=72)
+    act = _Recorder()
+    patrol = Patrol(act, cfg)
+    patrol.start(0.0)
+    patrol._dir_known = True
+    patrol.s.phase, patrol.s.align_steps, patrol.s.align_ok = "ALIGN", 1, 0
+    patrol.target_rel = -40.0  # 预计在 -40°，摄像头却指着正前方
+    patrol._move_servo(72)
+    patrol.s.ready_at = 0.0
+    moves = len(act.moves)
+    patrol._on_align_frame(1.0, None, None)
+    assert patrol.s.servo == patrol._servo_for(-40.0)
+    assert len(act.moves) == moves, "不该转车身"

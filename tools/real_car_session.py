@@ -24,6 +24,7 @@ import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from search_car import explog  # noqa: E402
 from search_car.console_client import (  # noqa: E402
     ROOT,
     api,
@@ -162,6 +163,11 @@ def main() -> None:
             print(f"  recording {video}")
             try:
                 st = run_patrol(base, 180, until_done=True)
+            except KeyboardInterrupt:
+                explog.record(
+                    "real_car_session", args.target, "INTERRUPTED", None, out, video=video
+                )
+                raise
             finally:
                 try:
                     api(base, "/api/record", {"on": False})
@@ -175,6 +181,17 @@ def main() -> None:
             if ASK:
                 row["note"] = input("    看到什么问题随手记一句（回车跳过）：").strip()
             trials.append(row)
+            n = explog.record(
+                "real_car_session",
+                args.target,
+                p["result"],
+                p["elapsed"],
+                out,
+                video=video,
+                note=row.get("note", ""),
+                message=p["message"],
+            )
+            print(f"  实验总表第 {n} 行：captures/experiments/LOG.md")
     except KeyboardInterrupt:
         print("\n  Ctrl+C：急停")
         summary["interrupted"] = True
