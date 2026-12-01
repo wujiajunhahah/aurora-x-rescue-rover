@@ -36,7 +36,7 @@ ZH = {
 KEY_WORDS = (
     "confirmed", "facing", "out of view", "lost", "arrived", "almost", "drifted", "spotted",
     "not turn", "not reach", "scanned all", "no target", "fills", "too close", "no fresh",
-    "seen while moving", "drive straight", "cruise", "turned", "avoid", "error",
+    "seen while moving", "drive straight", "cruise", "turned", "avoid", "error", "ignored",
 )  # fmt: skip
 PHASE_COLORS = {
     "SCAN": "#4c78a8", "TURN": "#9ecae9", "CONFIRM": "#eeca3b", "PROBE": "#d6a5c9",

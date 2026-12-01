@@ -1,5 +1,7 @@
 """靠近与到达（D-025）：分段前进、偏航修正；固件闸门停车后画面不再变化 → ARRIVED。
 
+很近之后突然变小的框不当真（D-042）：车只往前走，目标不会变远。
+
 混入 Patrol 使用：依赖 core.Patrol 的状态（s、cfg、turn、last_size、noise、_sig_last）
 和动作原语（_arm、_step_rotation、_start_rotation、_gone、_lost、_finish、_event）。
 """
@@ -38,6 +40,8 @@ class ApproachPhase:
         self._step_rotation(now)
 
     def _on_approach_frame(self, now: float, det: Detection | None, sig) -> None:
+        if det is not None and self._shrank_up_close(det):
+            det = None  # 当没看到：下面按「很近、检测不到」小步盲走或判到达
         if self.s.stall_check:  # 前进脉冲之后的第一帧：车有没有动？
             self.s.stall_check = False
             if sig is not None and self._sig_ref is not None:
@@ -104,6 +108,19 @@ class ApproachPhase:
             self._start_rotation(now, turn)
         else:
             self._forward(now)
+
+    def _shrank_up_close(self, det: Detection) -> bool:
+        """已经很近，框却突然缩到上一个框的 close_shrink 倍以下：只框到一部分或误检。
+
+        按它的大小会改迈大步冲上去：2026-11-30 17:54 框高 1.00 之后来了一个置信度 0.28、
+        框高 0.53 的框，车改走 600 ms 冲到人偶腿上，判成跟丢。
+        """
+        k, last = self.cfg.close_shrink, self.last_size
+        if not k or last < self.cfg.close_size or self._size(det) >= k * last:
+            return False
+        r = self._size(det) / last
+        self._event(f"Ignored a box at {r:.0%} of the last size: up close the target cannot shrink")
+        return True
 
     def _final_step(self, now: float) -> None:
         if self.s.final_left <= 0:

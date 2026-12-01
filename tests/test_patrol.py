@@ -739,6 +739,52 @@ def test_mannequin_arrives_visually_and_stops_wiggling_up_close():
     assert any("fills" in e for e in patrol.events)
 
 
+def _mannequin(cx, w, h, conf):
+    return Detection(cx, 0.5, w, h, conf, "mannequin")
+
+
+def _approach(cfg, boxes):
+    """对准完开始靠近，每走完一步喂一帧（None = 没检到）；不在靠近了就停。返回巡检和每步前进 ms。"""
+    act = _Recorder()
+    patrol = Patrol(act, cfg)
+    patrol.start(0.0)
+    patrol._aligned(0.0, "test")
+    t = 0.0
+    for det in boxes:
+        t = _approach_until_fresh(patrol, t)
+        _feed(patrol, t, det)
+        if patrol.s.phase != "APPROACH":
+            break
+    return patrol, [ms for kind, ms in act.moves if kind == "forward"]
+
+
+def test_box_that_shrinks_up_close_does_not_make_the_car_charge():
+    """真车 20261130_175406（复盘 rec_20261130_175411）：框高 0.94、1.00 之后近得检测不到，
+    盲走两步；又来一个置信度 0.28、框高 0.53 的框，车按它改迈 600 ms 大步冲到人偶腿上，最后判跟丢。
+    现在：很近之后突然小了一半的框当没看到，接着小步盲走，判到达。
+    """
+    boxes = [_mannequin(0.44, 0.34, 0.94, 0.60), _mannequin(0.39, 0.46, 1.00, 0.81), None, None]
+    boxes += [_mannequin(0.66, 0.48, 0.53, 0.28)] + [None] * 6
+    patrol, steps = _approach(_mannequin_cfg(), boxes)
+    assert patrol.s.phase == "ARRIVED", patrol.events[-4:]
+    assert steps[0] == 600 and max(steps[1:]) == 250, steps  # 看到很近之后只迈小步
+    assert any("Ignored a box at 53%" in e for e in patrol.events)
+    # 关掉这条判断（close_shrink=0）就是真车那样：改迈 600 ms，然后跟丢
+    patrol, steps = _approach(replace(_mannequin_cfg(), close_shrink=0), boxes)
+    assert 600 in steps[1:] and any("lost" in e for e in patrol.events), (steps, patrol.events)
+
+
+def test_box_that_shrinks_a_little_up_close_is_still_used():
+    """真车贴近后相邻两框缩得最多的正常一次：0.95 → 0.72（76%，置信度 0.74）。照常用。
+
+    20261126_192742；其余 48 次贴近后的相邻两框都在 86% 以上。
+    """
+    boxes = [_mannequin(0.5, 0.4, 0.95, 0.70), _mannequin(0.5, 0.4, 0.72, 0.74)]
+    patrol, steps = _approach(_mannequin_cfg(), boxes)
+    assert steps == [600, 250, 400], steps  # 0.72 在 far_size 和 close_size 之间：中步
+    assert not any("Ignored" in e for e in patrol.events)
+
+
 def test_align_keeps_the_camera_on_a_side_target():
     """侧面 -55° 发现目标：对准时摄像头继续指着它（旧做法舵机回正，目标出画面跟丢）。"""
     cfg = PatrolConfig(drive=True, viewpoints=(17, 54, 90, 127), servo_center=72)
