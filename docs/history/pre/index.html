@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-final · 运动决策与运动控制（吴嘉俊）</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f4f3ef; --surface-1: #fcfcfb; --surface-2: #f0efea;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+  --grid: #e4e3de; --axis: #b9b8b2;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --target: #6250d6;
+  --critical: #c62f2f; --good: #0f7a3a; --warn: #b7791f;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #121211; --surface-1: #1a1a19; --surface-2: #222220;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #94938b;
+    --grid: #2c2c2a; --axis: #4a4a46;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --target: #9085e9;
+    --critical: #e66767; --good: #3cbf6b; --warn: #e0a640;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 120px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .5px; }
+section { padding-top: 56px; scroll-margin-top: 40px; }
+h2 { font-size: 22px; margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; }
+h2 .no { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 15px; font-weight: 600; }
+h2 .time { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--text-muted); }
+h3 { font-size: 15px; margin: 0 0 6px; }
+p.lead { color: var(--text-secondary); margin: 0 0 18px; max-width: 780px; }
+.muted { color: var(--text-muted); font-size: 13px; }
+.card { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 12px; padding: 16px 18px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 800px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-muted); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+tr.star td { background: color-mix(in srgb, var(--s1) 8%, transparent); }
+tr.star td:first-child::after { content: " ★"; color: var(--s1); }
+code { font: 12.5px ui-monospace, Menlo, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+pre.cmd { font: 12.5px ui-monospace, Menlo, monospace; background: var(--surface-2); padding: 8px 10px; border-radius: 8px; margin: 6px 0 0; white-space: pre-wrap; }
+button { font: inherit; font-size: 13px; padding: 5px 13px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--axis); background: var(--surface-1); color: var(--text-primary); }
+button:hover { border-color: var(--text-secondary); }
+button.on { background: var(--text-primary); color: var(--page); border-color: var(--text-primary); }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+svg { display: block; width: 100%; height: auto; }
+.tag { display: inline-block; font-size: 11.5px; padding: 0 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; line-height: 18px; }
+.me { color: var(--s1); } .mate { color: var(--target); } .todo { color: var(--warn); } .ok { color: var(--good); } .bad { color: var(--critical); }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+@media (max-width: 800px) { .kpis { grid-template-columns: 1fr 1fr; } }
+.kpi { background: var(--surface-1); border: 1px solid var(--grid); border-radius: 12px; padding: 12px 14px; }
+.kpi .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .l { font-size: 12px; color: var(--text-muted); }
+.steps { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13.5px; }
+.steps li { padding: 4px 8px 4px 26px; border-radius: 6px; position: relative; color: var(--text-secondary); transition: background .2s; }
+.steps li::before { content: attr(data-n); position: absolute; left: 6px; top: 4px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.steps li.cur { background: color-mix(in srgb, var(--s1) 14%, transparent); color: var(--text-primary); }
+figure { margin: 0; }
+figure img, figure video { width: 100%; border-radius: 8px; border: 1px solid var(--grid); display: block; background: #000; }
+figcaption { font-size: 12px; color: var(--text-muted); margin-top: 5px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.frame3d { position: relative; border: 1px solid var(--grid); border-radius: 12px; overflow: hidden; background: #0d1117; aspect-ratio: 16 / 9; }
+.frame3d[data-src="demo"], .frame3d[data-src="viz3d"] { aspect-ratio: auto; height: min(680px, 88vh); }
+.frame3d iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.frame3d .cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #c9d1d9; text-align: center; padding: 20px; }
+.frame3d .cover button { background: #f0f0f0; color: #111; border: 0; padding: 8px 18px; font-size: 14px; }
+.slot { border: 2px dashed var(--axis); border-radius: 12px; padding: 14px 16px; background: var(--surface-1); }
+.slot.has { border-style: solid; border-color: var(--good); }
+.slot .ph { aspect-ratio: 16 / 9; border-radius: 8px; background: repeating-linear-gradient(135deg, var(--surface-2) 0 12px, transparent 12px 24px); display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 13px; margin: 8px 0; text-align: center; padding: 10px; }
+.slot ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-secondary); }
+.slot video { width: 100%; border-radius: 8px; margin: 8px 0; display: none; background: #000; }
+.slot.has video { display: block; } .slot.has .ph { display: none; }
+.led { width: 64px; height: 64px; border-radius: 50%; background: #333; box-shadow: 0 0 0 6px var(--surface-2); flex: none; }
+.sigbox { display: flex; gap: 18px; align-items: center; }
+@keyframes breathe { 0%,100% { background: #10204a; box-shadow: 0 0 0 6px var(--surface-2); } 50% { background: #2f6bff; box-shadow: 0 0 22px 8px #2f6bff88; } }
+@keyframes blink4 { 0%,49% { background: var(--c); box-shadow: 0 0 20px 6px var(--c); } 50%,100% { background: #333; box-shadow: 0 0 0 6px var(--surface-2); } }
+@keyframes siren { 0%,49% { background: #e02424; box-shadow: 0 0 24px 8px #e0242499; } 50%,100% { background: #2456e0; box-shadow: 0 0 24px 8px #2456e099; } }
+@keyframes amber { 0%,60% { background: #c77a12; box-shadow: 0 0 16px 4px #c77a1288; } 61%,100% { background: #3a2a10; } }
+.led.search { animation: breathe 1.2s ease-in-out infinite; }
+.led.found { --c: #f2c200; animation: blink4 .25s steps(1) infinite; }
+.led.approach { --c: #00c2d1; animation: blink4 .25s steps(1) infinite; }
+.led.arrived { animation: siren .4s steps(1) infinite; }
+.led.arrived.done { animation: none; background: #19c25a; box-shadow: 0 0 20px 6px #19c25a88; }
+.led.stopped { animation: amber 1.2s infinite; }
+nav.toc { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--page) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--grid); }
+nav.toc div { max-width: 1080px; margin: 0 auto; padding: 9px 20px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; align-items: center; }
+nav.toc a { color: var(--text-secondary); text-decoration: none; }
+nav.toc a.cur { color: var(--text-primary); font-weight: 600; }
+nav.toc .sp { margin-left: auto; }
+.talk { display: flex; height: 34px; border-radius: 8px; overflow: hidden; border: 1px solid var(--grid); font-size: 12px; }
+.talk a { display: flex; align-items: center; justify-content: center; color: var(--text-primary); text-decoration: none; border-right: 1px solid var(--page); padding: 0 6px; text-align: center; line-height: 1.2; }
+.timer { position: fixed; right: 16px; bottom: 16px; z-index: 6; background: var(--surface-1); border: 1px solid var(--axis); border-radius: 10px; padding: 8px 12px; font-size: 13px; display: none; font-variant-numeric: tabular-nums; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+.timer.show { display: block; }
+.meter { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--s3); transition: width .1s linear; }
+</style>
+</head>
+<body class="viz-root">
+<nav class="toc"><div id="toc"></div></nav>
+<main>
+  <p class="muted" style="margin:0 0 4px"><a href="../" style="color:inherit">← 项目全过程页</a> · Pre-final 展示 · 讲稿提纲在仓库 <code>docs/PRE_FINAL_MOTION.md</code></p>
+  <h1>运动决策与运动控制</h1>
+  <p class="lead">装了模糊膜的小车，在 3 m × 3 m、有障碍物的场地里找到木头人偶，并停在它面前。这一页是吴嘉俊负责部分的展示：架构与分工、车的限制、运动控制遇到的问题和解决、素材，以及声光。
+    数字都是真车实测或模拟器（会写明），出处是 <code>docs/DECISIONS.md</code> 的 D 编号。</p>
+
+  <!-- 1 问题 -->
+  <section id="s-problem" data-title="问题" data-min="0.5">
+    <h2><span class="no">1</span>问题<span class="time">约 30 s</span></h2>
+    <div class="grid2">
+      <div class="card">
+        <svg id="hero" viewBox="0 0 360 300" aria-label="3×3 m 场地示意动画"></svg>
+        <p class="muted" style="margin:6px 0 0">示意动画：蓝色扇形 = 摄像头正在看的方向。扫描 → 看到 → 对准 → 靠近 → 到达。完整的真实代码回放在第 4 节。</p>
+      </div>
+      <div>
+        <div class="card">
+          <h3>要做到</h3>
+          <ul style="margin:0;padding-left:18px;color:var(--text-secondary);font-size:14px">
+            <li>摄像头前装固定模糊膜（项目要求），画面糊</li>
+            <li>场地：起点周围 3 m × 3 m，放纸箱等障碍物</li>
+            <li>找到人偶 → 对准 → 靠近 → 停在它面前 → 声光提示</li>
+            <li>「到达」只在真到时才响（D-007）</li>
+          </ul>
+        </div>
+        <div class="kpis" style="grid-template-columns:1fr 1fr">
+          <div class="kpi"><div class="v">6 / 6</div><div class="l">靠近修复后真车到达，0 碰撞（12-02，D-047）</div></div>
+          <div class="kpi"><div class="v">1.00</div><div class="l">对准小步实际 / 指令中位数（20 步，12-02）</div></div>
+          <div class="kpi"><div class="v">3 / 3</div><div class="l">固件避障在纸箱前停住（11-30 真车）</div></div>
+          <div class="kpi"><div class="v">166</div><div class="l">自动测试全过（12-02）</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 架构 -->
+  <section id="s-arch" data-title="架构与分工" data-min="1">
+    <h2><span class="no">2</span>系统架构与分工<span class="time">约 1 min</span></h2>
+    <p class="lead">小车把画面交上来，并负责几个必须当场反应的动作；电脑负责认出人偶、决定怎么走、判断到没到。<b>识别模型不在车上跑</b>，车经 WiFi 只回画面，<b>不回传任何传感器读数</b>。</p>
+    <div class="card">
+      <svg id="arch" viewBox="0 0 960 330" aria-label="三层架构数据流动画"></svg>
+      <div class="btns" id="archbtns" style="margin-top:4px">
+        <span class="muted" style="align-self:center">看一条链路：</span>
+        <button data-flow="loop" class="on">完整一圈</button><button data-flow="reflex">车上反射（不经电脑）</button><button data-flow="rec">记录与复盘</button>
+      </div>
+      <p class="muted" id="archcap" style="margin:2px 0 0"></p>
+    </div>
+    <div class="card" style="margin-top:14px;overflow-x:auto">
+      <table>
+        <thead><tr><th>模块</th><th>文件</th><th>作用</th><th>负责</th></tr></thead>
+        <tbody id="modrows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 3 限制 -->
+  <section id="s-limits" data-title="限制与设计" data-min="1">
+    <h2><span class="no">3</span>车的限制决定设计<span class="time">约 1 min</span></h2>
+    <p class="lead">Yahboom Roboduino V2：Arduino Uno + 扩展板，4 个 TT 电机 + 麦克纳姆轮，ESP32 WiFi 摄像头装在舵机上（35°~145°），车头一个超声波。<b>没有编码器，也没有陀螺仪。</b></p>
+    <div class="card" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>限制（实测）</th><th>影响</th><th>怎么应对</th></tr></thead>
+        <tbody id="limrows"></tbody>
+      </table>
+    </div>
+    <h3 style="margin-top:22px">固件 v3 的避障巡航（参考官方避障例程改进）</h3>
+    <div class="grid2">
+      <div class="card">
+        <svg id="cruise" viewBox="0 0 400 300" aria-label="固件避障巡航动画"></svg>
+        <div class="btns"><button id="cruiseReplay">重播</button><span class="muted" style="align-self:center">俯视示意；超声波锥 ±15°</span></div>
+      </div>
+      <div class="card">
+        <ol class="steps" id="cruiseSteps"></ol>
+        <p class="muted" style="margin:10px 0 0">官方例程：一直测距，近了后退、中等右转、远了前进。v3 多了左右试探、往空的一边转、两边都堵就掉头、虚拟墙，
+          写成不阻塞主循环的状态机：避障过程中 WiFi 指令照收，急停随时有效。电脑每 0.25 s 发 <code>$M75#</code> 心跳，断 0.6 s 车自己停。</p>
+      </div>
+    </div>
+    <h3 style="margin-top:22px">3D 回放：11-29 四种避障方案在 20 个随机办公室里的对比（为什么选固件避障）</h3>
+    <div class="frame3d" data-src="viz3d"><div class="cover"><div>three.js 3D 回放 · 可切布局、方案 A/B/C/D、俯视 / 跟车 / 车载视角</div><button>加载 3D 回放（约 2 MB）</button></div></div>
+  </section>
+
+  <!-- 4 合到一起 + 演示 -->
+  <section id="s-demo" data-title="演示动画" data-min="1">
+    <h2><span class="no">4</span>完整流程：避障和找人偶合到一起<span class="time">约 1 min</span></h2>
+    <p class="lead">分三阶段一步步做：<b>1 原地找 → 2 走着找（按扩展方形换地方扫）→ 3 避障找（边巡航边认）</b>（D-040、D-052）。下面的 3D 动画回放的是<b>真实代码</b>在模拟器里的运行：
+      每个决定都是 <code>find.py</code> → <code>roam.py</code> → 控制台 → 巡检，只有车、摄像头、检测器是模拟的（D-043）。</p>
+    <div class="btns" id="demobtns"><button data-scene="s1">1 原地找</button><button data-scene="s2">2 走着找</button><button data-scene="s3" class="on">3 避障找</button></div>
+    <div class="frame3d" data-src="demo"><div class="cover"><div>3D 演示动画 · 三阶段 · 下方两块屏是装膜原画和增强画面</div><button>加载演示动画</button></div></div>
+    <p class="muted">避障找这份（D-052 重导，模拟器两个纸箱、人偶在 1.6 m 外）：53 s 被一次误检叫停、没确认住、接着巡航，96 s 认出，110 s 到达，0 碰撞。<b>真车还没跑过 stage 3。</b></p>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <h3>巡航时（stage 3，一个指令，D-052）</h3>
+        <ul style="margin:0;padding-left:18px;color:var(--text-secondary);font-size:14px">
+          <li>固件避障巡航一直走，摄像头同时左右扫、电脑一直识别</li>
+          <li>1.5 s 内 2 帧认出 → 停车，交给巡检：确认 → 对准 → 靠近 → 到达</li>
+          <li>没确认住就接着巡航，头 5 s 不理识别结果，免得被同一个误报反复叫停</li>
+          <li>局限：人偶整个被挡住时看不到，只能靠巡航换位置</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>靠近时被拦住（D-053）</h3>
+        <svg id="detour" viewBox="0 0 400 220" aria-label="靠近时横移绕障动画"></svg>
+        <div style="display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--text-muted);margin-top:6px">
+          <span style="white-space:nowrap">框高</span><div class="meter" style="flex:1"><i id="boxh"></i></div><span id="boxhv" style="width:84px;font-variant-numeric:tabular-nums">0%</span>
+        </div>
+        <p class="muted" id="detourcap" style="margin:6px 0 0"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 理想 vs 实际 -->
+  <section id="s-problems" data-title="理想 vs 实际" data-min="2">
+    <h2><span class="no">5</span>运动控制：理想 vs 实际<span class="time">约 2 min</span></h2>
+    <p class="lead">主线：<b>真车和理想偏差远超预期 → 每轮录像 → 离线复盘量出真实偏差 → 按证据改</b>。★ 是建议在 pre 里展开讲的 3 个。</p>
+    <div class="grid2">
+      <div class="card">
+        <h3>★ 「转 90°」到底转了多少</h3>
+        <svg id="dial" viewBox="0 0 300 230" aria-label="转身角度对比"></svg>
+        <div class="btns" id="dialbtns"></div>
+        <p class="muted" id="dialcap" style="margin:0"></p>
+      </div>
+      <div class="card">
+        <h3>★ 靠近第一步就冲上去：修复前 vs 修复后（真车装膜原画）</h3>
+        <div class="grid2" style="gap:10px">
+          <figure><video controls muted playsinline preload="none" data-video="rec_20261202_113809.mp4" poster="../media/rec_20261202_113809.jpg"></video><figcaption>12-02 11:38 修复前：3 s 认出，第一步大步冲到占满画面，再盲走 4 小步撞上</figcaption></figure>
+          <figure><video controls muted playsinline preload="none" data-video="rec_20261202_170226.mp4" poster="../media/rec_20261202_170226.jpg"></video><figcaption>12-02 17:02 修复后（D-047）：按对准时的框选步长，最后只走 2 小步，18.9 s 到达</figcaption></figure>
+        </div>
+        <p class="muted" style="margin:8px 0 0">修复后真车 6 次到达 0 碰撞。停车距离是目测约 5~10 cm，还没用卷尺量。</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px;overflow-x:auto">
+      <table>
+        <thead><tr><th>#</th><th>问题（现象）</th><th>怎么查出来的</th><th>原因</th><th>解决</th></tr></thead>
+        <tbody id="probrows"></tbody>
+      </table>
+    </div>
+    <div class="gallery" style="margin-top:14px">
+      <figure><img loading="lazy" src="../media/replay_20261202_113809_keys.jpg" alt=""><figcaption>证据：11:38 复盘拼图，第一步冲到占满画面（#7、#8），再走 4 小步撞上（#13）</figcaption></figure>
+      <figure><img loading="lazy" src="../media/replay_20261202_170226_keys.jpg" alt=""><figcaption>对照：17:02 修复后的复盘拼图</figcaption></figure>
+      <figure><img loading="lazy" src="../media/real_20261202_v3_vs_v4_heldout.jpg" alt=""><figcaption>★ 识别换场地失灵：没参与训练的录像，第三轮权重的误报（红）vs 补训练后只框人偶（绿）</figcaption></figure>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3>现在还没解决 / 要讲清楚的</h3>
+      <ul style="margin:0;padding-left:18px;color:var(--text-secondary);font-size:14px">
+        <li>路线靠时间推算位置，走得越多越偏 → 下一步：「覆盖地图 + 下一最佳观察点」（<code>nav/</code>，模拟器 3×3 m 20/20），必要时贴定位标记</li>
+        <li>避障找（D-052）和靠近绕障（D-053）真车都还没跑过；横移 800 ms 实际走多远、会不会蹭到纸箱，第一次先架空 / 低速看</li>
+        <li>旧版避障找的模拟里，靠近最后盲走碰过 1 次（D-052 重导后 0 碰撞）；真车若出现，把 <code>approach_blind_steps</code> 从 6 改成 3</li>
+        <li>停车距离目前是目测，还没量</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 6 素材 -->
+  <section id="s-media" data-title="已有素材" data-min="0">
+    <h2><span class="no">6</span>已有素材</h2>
+    <p class="lead">真车录像都是控制台录下的装膜原画（320×240）。视频不入 Git，发布时从 <code>captures/recordings/mp4/</code> 拷上线。</p>
+    <div class="gallery" id="gallery"></div>
+    <h3 style="margin-top:22px">3D 车模：零件、传感器、爆炸视图（讲「拿到的是什么车」时用）</h3>
+    <div class="frame3d" data-src="parts"><div class="cover"><div>由官方 STEP 转换的车模，可旋转、点零件看作用</div><button>加载 3D 车模（约 13 MB）</button></div></div>
+  </section>
+
+  <!-- 7 待补录 -->
+  <section id="s-todo" data-title="待补录" data-min="1">
+    <h2><span class="no">7</span>真车视频 <span class="tag todo">待补录</span><span class="time">约 1 min</span></h2>
+    <p class="lead">录好后转成 mp4，按卡片上的文件名放进 <code>captures/recordings/mp4/</code>，跑 <code>tools/publish_history.sh</code>，虚线框会自动变成播放器（绿框 = 已就位）。</p>
+    <div class="grid2" id="slots"></div>
+  </section>
+
+  <!-- 8 声光 -->
+  <section id="s-signals" data-title="声光" data-min="0">
+    <h2><span class="no">8</span>声光提示的框架</h2>
+    <p class="lead">电脑按巡检状态发 <code>$L&lt;n&gt;#</code>，固件负责灯和蜂鸣器（硬件定时器出方波，不占主循环）。<b>「到达」判定在电脑，固件 10 cm 闸门兜底</b>；跟丢、急停、超时都不会响警笛（D-007、D-012）。点一个状态看灯效，可以试听（浏览器合成，频率照固件）。</p>
+    <div class="card">
+      <div class="btns" id="sigbtns"></div>
+      <div class="sigbox" style="margin-top:10px">
+        <div class="led" id="led"></div>
+        <div>
+          <div style="font-weight:600" id="signame"></div>
+          <div class="muted" id="sigdesc" style="font-size:13.5px"></div>
+          <div class="btns"><button id="sigplay">▶ 试听</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 讲述顺序 -->
+  <section id="s-talk" data-title="讲述顺序" data-min="0">
+    <h2><span class="no">9</span>讲述顺序（约 7 分钟）</h2>
+    <p class="lead">点色块跳到对应一节。按 <b>P</b> 开计时，<b>← / →</b> 或 <b>PageUp / PageDown</b> 在各节之间切换（翻页笔通常就是这两个键）。</p>
+    <div class="talk" id="talk"></div>
+    <div class="card" style="margin-top:14px">
+      <h3>下一步</h3>
+      <ul style="margin:0;padding-left:18px;color:var(--text-secondary);font-size:14px">
+        <li>stage 3（边巡航边认）和靠近绕障上真车</li>
+        <li>覆盖地图 + 下一最佳观察点导航</li>
+        <li>卷尺量停车距离</li>
+        <li>正式场地补录、补训练</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<div class="timer" id="timer"></div>
+
+<script>
+// ---------------- 路径：本地（仓库根目录起 http.server，开 /docs/history/pre/）和线上（/history/pre/）不同 ----------------
+const ONLINE = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && location.protocol !== "file:";
+const PATHS = ONLINE
+  ? { demo: "../../demo.html", parts: "../../index.html", viz3d: "../../viz3d/", vid: "../videos/" }
+  : { demo: "../../viewer/demo.html", parts: "../../viewer/index.html", viz3d: "../../../tools/viz3d/", vid: "../../../captures/recordings/mp4/" };
+
+const $ = (s, r = document) => r.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------------- 数据（和 docs/PRE_FINAL_MOTION.md 同步） ----------------
+const MODULES = [
+  ["运动指令与安全", "link.py、protocol.py", "指令编码、脉冲、急停锁存、心跳超时、舵机指令补发", "me"],
+  ["巡检状态机", "patrol/（scan / align / approach）", "扫描、确认、对准、靠近、到达", "me"],
+  ["找人偶编排", "roam.py、tools/find.py", "三个阶段、换地方、边走边看", "me"],
+  ["固件 v3", "firmware/car_wifi_control/", "脉冲计时、超时停车、超声波急停、避障巡航、虚拟墙、声光", "me"],
+  ["控制台", "server.py、app.py、网页", "手机 / 电脑看画面、遥控、看状态", "me"],
+  ["记录复盘", "explog.py、replay.py", "实验总表、录像对齐、关键时刻拼图", "me"],
+  ["模拟器与演示", "mock.py、docs/viewer/demo.html", "不连车演练；演示动画回放真实代码", "me"],
+  ["识别模型", "mannequin-v3 权重、训练数据", "YOLO 人偶模型（v6 = 振轩的数据 + 家里录像补训练）", "mate"],
+];
+const LIMITS = [
+  ["没有编码器、没有陀螺仪", "车不知道自己转了多少、走了多远", "转动按「标定转速 × 时间」；大角度分小步、每步用画面闭环修正"],
+  ["电脑收不到超声波读数（WiFi 只回画面）", "电脑没法自己判断离障碍物多远", "避障、急停、到达停车全放进固件，不经 WiFi"],
+  ["超声波只朝正前方，测不到细腿", "会顶在桌腿上「以为前面没东西」", "电脑看「画面长时间不动」= 被顶住，叫固件避障一次（$N#）"],
+  ["画面 320×240、约 7 帧/秒，会卡顿 1~3 s", "旧画面会骗人", "动作后等画面真的变了才用（过滤旧帧）"],
+  ["装模糊膜（项目要求）", "识别难、换场地容易认错", "固定增强 + 专用人偶模型 + 补训练（感知层）"],
+  ["指令延迟 42~80 ms，最大约 390 ms", "停车不能靠电脑", "固件按时长执行脉冲、超时自己停"],
+  ["舵机限位 35°~145°", "摄像头左右能看的范围有限", "4 个视点铺满 35°~145°，每处约 168° 宽（D-045）"],
+];
+const PROBLEMS = [
+  [1, "车实际转速是假设的约 3 倍，转身全部过量（11-26）", "运行记录 + 标定", "原先假设 70°/s", "标定转速；对准改成每步 ≤15° 的闭环（D-020），真车瓶子 3/3 到达", true],
+  [2, "「转 90°」实际约 102°（12-02）", "录像里的固定物体当路标，量每次转身后方位的漂移", "标定值 213°/s 偏小", "改成 240°/s（D-045）；对准小步实际/指令中位数 1.00（20 步）"],
+  [3, "扫描「转 90°」有时发成 416~490 ms", "统计每轮脉冲长度 + 在线学到的转速", "15° 小步学转速，框一抖差 30%，又拿去算 90° 大转身", "大转身只按标定，在线学习只管小步（D-050）"],
+  [4, "左边视点 17° 舵机够不着，被截成 35°，程序不知道", "对比发出的指令和配置", "视点按「中心 ± 55°」算，没管限位", "扫描窗口挪进限位 35°~145°（D-045）"],
+  [5, "舵机指令偶尔没送到，那个方向被记成看过了", "复盘里统计「指令发不出去」", "发之前就记成已发", "没送到就重发，最多 2 次；运动脉冲不重发（D-045）"],
+  [6, "靠近时第一步就冲上去，撞上 / 冲过去跟丢（12-02 上午）", "复盘拼图逐帧看", "第一步总迈 600 ms 大步；最后又盲走 4 小步", "第一步按对准时的框选步长，最后 2 步（D-047）；真车 6 次到达 0 碰撞", true],
+  [7, "贴近后一个小框让车改迈大步冲上去（11-30）", "115 次运行统计", "很近时框会被截一部分", "很近时突然变小的框当没看到（D-042）"],
+  [8, "走着找卡在一个地方一直追误报", "复盘", "跟丢会清零扫描进度", "同一处跟丢 2 次就换地方（D-051）"],
+  [9, "Ctrl+C 后这一轮没进实验总表、还报错", "现场", "Ctrl+C 同时停掉控制台", "连不上就跳过，照样记录（D-046）"],
+  [10, "避障和识别不同步", "用户测试", "避障和找人偶是两套流程分开跑", "巡航和识别同时跑，认出就停车交给巡检（D-052）"],
+  [11, "靠近途中被纸箱拦住也判「到达」", "模拟器复现", "固件闸门停车 = 一律当到了", "框还不够大就判障碍物，麦轮横移绕开（D-053）"],
+  [12, "识别：换房间 / 光线就认不出，或把梯子、阳光、字当人偶", "1818 帧离线重跑", "预训练「人」类认不了木头人偶", "和队友合作：v3 权重 + 家里录像补训练 → v6（D-044~D-049）", true],
+];
+const GALLERY = [
+  { video: "rec_20261202_145901.mp4", img: "rec_20261202_145901.jpg", cap: "12-02 14:59 真车 v6 原地找：11.9 s 到达（装膜原画）" },
+  { video: "rec_20261202_170226.mp4", img: "rec_20261202_170226.jpg", cap: "12-02 17:02 真车靠近修复后：18.9 s 到达" },
+  { video: "rec_20261202_113809.mp4", img: "rec_20261202_113809.jpg", cap: "12-02 11:38 真车修复前：冲上去撞上人偶" },
+  { video: "rec_20261130_133222.mp4", img: "rec_20261130_133222.jpg", cap: "11-30 固件 v3 上车后的控制台录像（4 min）" },
+  { video: "rec_20261127_162843.mp4", img: "rec_20261127_162843.jpg", cap: "11-27 装膜画面：两个人偶" },
+  { img: "replay_20261130_175411_keys.jpg", cap: "11-30 17:54 复盘拼图：贴到人偶腿上却判「跟丢」" },
+  { img: "real_20261202_cv_home_vs_lab.jpg", cap: "为什么要补训练：同一个检测器，实验室 0.75~0.88，家里人偶只给 0.27" },
+  { img: "real_20261202_ladder_vs_mannequin.jpg", cap: "为什么要补训练：梯子被认成人 0.54~0.69，人偶仍 ≤ 0.27" },
+  { img: "demo_find_s1_d042.jpg", cap: "演示动画截图：贴近人偶时 D-042 拦下一个小框（红虚线）" },
+  { img: "run_20261130_demo.png", cap: "11-30 演示两轮的阶段时间线 + 每秒网络记录" },
+];
+// 待补录：录好放 captures/recordings/mp4/<video>，发布后自动显示
+const SLOTS = [
+  { video: "pre_avoid.mp4", title: "避障过程", time: "20~40 s",
+    shots: ["场地：车前 1 m 放一个纸箱，旁边再放一个，留出能过的缝", "机位：手机俯拍（站高处或架高），同时开控制台录车载画面", "要拍到：直走 → 纸箱前 20 cm 停 → 后退 → 左右试探 → 转向空的一边 → 继续走", "命令：find.py --stage 3（没放人偶时它就只巡航）"] },
+  { video: "pre_detour.mp4", title: "靠近时被纸箱拦住、横移绕开（D-053）", time: "15~30 s",
+    shots: ["场地：人偶正前方约 1.5 m，中间偏一点放纸箱（从纸箱边上看得到人偶，车身过不去）", "第一次先架空车轮看横移方向，再落地", "要拍到：被拦住 → 往人偶一侧横移 → 接着靠近 → 到达", "命令：find.py --stage 1"] },
+  { video: "pre_final.mp4", title: "最终效果：一镜到底", time: "30~90 s",
+    shots: ["从按回车开始拍，不剪", "要拍到：扫描 → 认出 → 对准 → 靠近 → 停车 → 红蓝灯 + 警笛", "机位：手机斜后方跟拍，能同时看到车和人偶；控制台同时录车载画面", "结束后把复盘拼图（captures/replays/<录像名>/keys.jpg）放进第 5 节对照"] },
+  { video: "pre_signals.mp4", title: "声光特写（可选）", time: "5~10 s",
+    shots: ["近拍扩展板上的 RGB 灯，开声音", "控制台 Sensors → Lights & sound 逐个试听：search / found / approach / arrived / stopped"] },
+];
+const SIGNALS = [
+  { k: "search", n: 1, name: "search · 搜索中", desc: "蓝色呼吸（1.2 s 一次），Logo 同步；无声", tones: [] },
+  { k: "found", n: 2, name: "found · 确认目标，开始对准", desc: "黄灯 4 Hz 快闪 1.2 s 后常亮；两声短「嘀」1.8 kHz", tones: [[1800, 0, .08], [1800, .16, .08]] },
+  { k: "approach", n: 3, name: "approach · 低速靠近", desc: "青色 4 Hz 闪，Logo 反相闪；无声", tones: [] },
+  { k: "arrived", n: 4, name: "arrived · 到达（只在真到时）", desc: "红蓝交替（每 0.2 s）3.2 s，之后绿灯常亮；两音警笛 900 / 1300 Hz，每 0.4 s 换一次，共 3.2 s",
+    tones: Array.from({ length: 8 }, (_, i) => [i % 2 ? 1300 : 900, i * .4, .4]) },
+  { k: "stopped", n: 5, name: "stopped · 保护停车", desc: "琥珀色慢闪；一声低音 330 Hz（急停、人工接管、没找到）", tones: [[330, 0, .35]] },
+];
+
+// ---------------- 目录 + 讲述顺序 + 翻页 ----------------
+const SECS = [...document.querySelectorAll("section")];
+$("#toc").innerHTML = SECS.map((s, i) => `<a href="#${s.id}">${i + 1} ${s.dataset.title}</a>`).join("") +
+  `<span class="sp"></span><button id="talkBtn" title="快捷键 P">▶ 开始计时</button>`;
+const talkSecs = SECS.filter((s) => +s.dataset.min > 0);
+const total = talkSecs.reduce((a, s) => a + +s.dataset.min, 0);
+const tones = ["--s1", "--s3", "--s2", "--target", "--s1", "--warn"];
+$("#talk").innerHTML = talkSecs.map((s, i) => `<a href="#${s.id}" style="flex:${s.dataset.min};background:color-mix(in srgb, var(${tones[i % tones.length]}) 30%, transparent)">${s.dataset.title}<br>${s.dataset.min} min</a>`).join("");
+const io = new IntersectionObserver((es) => es.forEach((e) => {
+  if (e.isIntersecting) document.querySelectorAll("#toc a").forEach((a) => a.classList.toggle("cur", a.hash === "#" + e.target.id));
+}), { rootMargin: "-40% 0px -55% 0px" });
+SECS.forEach((s) => io.observe(s));
+function curIndex() {
+  const y = innerHeight * 0.35;
+  let k = 0;
+  SECS.forEach((s, i) => { if (s.getBoundingClientRect().top <= y) k = i; });
+  return k;
+}
+let t0 = 0, tick = null, lastNav = { i: 0, at: 0 };
+function toggleTimer() {
+  const box = $("#timer");
+  if (tick) { clearInterval(tick); tick = null; box.classList.remove("show"); $("#talkBtn").textContent = "▶ 开始计时"; return; }
+  t0 = Date.now(); box.classList.add("show"); $("#talkBtn").textContent = "■ 停止计时";
+  const draw = () => {
+    const s = (Date.now() - t0) / 1000, m = Math.floor(s / 60), r = Math.floor(s % 60);
+    const sec = SECS[curIndex()];
+    box.innerHTML = `<b>${m}:${String(r).padStart(2, "0")}</b> / 约 ${total} min · 当前：${sec.dataset.title}${+sec.dataset.min ? `（建议 ${sec.dataset.min} min）` : ""}`;
+  };
+  draw(); tick = setInterval(draw, 500);
+}
+$("#talkBtn").onclick = toggleTimer;
+addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === "p" || k === "P") { toggleTimer(); return; }
+  const dir = (k === "ArrowRight" || k === "PageDown") ? 1 : (k === "ArrowLeft" || k === "PageUp") ? -1 : 0;
+  if (!dir) return;
+  e.preventDefault();
+  // 平滑滚动还没停时连按：从上一次的目标接着翻，不从当前位置重算
+  const from = Date.now() - lastNav.at < 900 ? lastNav.i : curIndex();
+  const i = Math.min(SECS.length - 1, Math.max(0, from + dir));
+  lastNav = { i, at: Date.now() };
+  SECS[i].scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
+});
+
+// ---------------- 表格 ----------------
+$("#modrows").innerHTML = MODULES.map(([a, b, c, w]) => `<tr><td>${a}</td><td><code>${b}</code></td><td>${c}</td><td><span class="tag ${w}">${w === "me" ? "吴嘉俊" : "郭振轩（我做集成和补训练）"}</span></td></tr>`).join("");
+$("#limrows").innerHTML = LIMITS.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
+$("#probrows").innerHTML = PROBLEMS.map(([n, a, b, c, d, star]) => `<tr class="${star ? "star" : ""}"><td>${n}</td><td>${a}</td><td>${b}</td><td>${c}</td><td>${d}</td></tr>`).join("");
+
+// ---------------- 视频：有文件就显示，没有就保持占位 ----------------
+function videoTag(name, poster) {
+  return `<video controls muted playsinline preload="none" data-video="${name}"${poster ? ` poster="../media/${poster}"` : ""}></video>`;
+}
+$("#gallery").innerHTML = GALLERY.map((g) => `<figure>${g.video ? videoTag(g.video, g.img) : `<img loading="lazy" src="../media/${g.img}" alt="">`}<figcaption>${g.cap}</figcaption></figure>`).join("");
+$("#slots").innerHTML = SLOTS.map((s) => `<div class="slot" data-slot="${s.video}">
+  <h3>${s.title} <span class="tag todo">待补录</span> <span class="muted">${s.time}</span></h3>
+  <div class="ph">还没录 · 文件名 <code>${s.video}</code></div>
+  <video controls playsinline preload="metadata"></video>
+  <ul>${s.shots.map((x) => `<li>${x}</li>`).join("")}</ul></div>`).join("");
+document.querySelectorAll("video[data-video]").forEach((v) => { v.src = PATHS.vid + v.dataset.video; });
+document.querySelectorAll(".slot").forEach((box) => {
+  const v = $("video", box);
+  v.addEventListener("loadedmetadata", () => { box.classList.add("has"); const t = $(".tag", box); t.textContent = "已就位"; t.className = "tag ok"; });
+  v.src = PATHS.vid + box.dataset.slot;
+});
+
+// ---------------- 3D：点了才加载（车模 13 MB、回放 2 MB） ----------------
+let demoScene = "s3";
+function load3d(box) {
+  const kind = box.dataset.src;
+  const src = kind === "demo" ? `${PATHS.demo}?scene=${demoScene}` : PATHS[kind];
+  let f = $("iframe", box);
+  if (!f) { f = document.createElement("iframe"); f.title = kind; f.allow = "fullscreen"; box.appendChild(f); }
+  f.src = src;
+  const c = $(".cover", box); if (c) c.remove();
+}
+document.querySelectorAll(".frame3d").forEach((box) => { $("button", box).onclick = () => load3d(box); });
+document.querySelectorAll("#demobtns button").forEach((b) => b.onclick = () => {
+  demoScene = b.dataset.scene;
+  document.querySelectorAll("#demobtns button").forEach((x) => x.classList.toggle("on", x === b));
+  load3d($('.frame3d[data-src="demo"]'));
+});
+
+// ---------------- 动画小引擎：关键帧 → 车的位置/朝向 ----------------
+// keys: [{t, x, y, a, ...}]，a 是朝向（度，0 = 朝上，顺时针为正）；在相邻关键帧之间线性插值
+function pose(keys, t) {
+  if (t <= keys[0].t) return keys[0];
+  for (let i = 1; i < keys.length; i++) {
+    const p = keys[i - 1], q = keys[i];
+    if (t <= q.t) {
+      const u = (t - p.t) / (q.t - p.t || 1);
+      const o = { ...q };
+      for (const k of ["x", "y", "a", "pan", "box"]) if (k in p && k in q) o[k] = p[k] + (q[k] - p[k]) * u;
+      o.step = p.step; o.fov = p.fov; o.beam = p.beam;
+      return o;
+    }
+  }
+  return keys[keys.length - 1];
+}
+function drawCar(g, color) {
+  el("rect", { x: -11, y: -14, width: 22, height: 28, rx: 4, fill: color }, g);
+  for (const [x, y] of [[-13, -9], [13, -9], [-13, 9], [13, 9]]) el("rect", { x: x - 3, y: y - 5, width: 6, height: 10, rx: 2, fill: css("--text-secondary") }, g);
+  el("circle", { cx: 0, cy: -11, r: 3, fill: "#fff" }, g);
+}
+function loop(fn, period) {
+  let start = performance.now(), visible = true;
+  const ob = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
+  ob.observe(fn.svg);
+  function frame(now) {
+    if (visible) fn((now - start) / 1000 % period);
+    requestAnimationFrame(frame);
+  }
+  if (reduceMotion) fn(period * 0.98); else requestAnimationFrame(frame);
+  return { restart() { start = performance.now(); } };
+}
+const deg = (a) => a * Math.PI / 180;
+function fanPath(r, half) {
+  const x = r * Math.sin(deg(half)), y = -r * Math.cos(deg(half));
+  return `M0 0 L${-x} ${y} A${r} ${r} 0 0 1 ${x} ${y} Z`;
+}
+
+// ---- 1 问题：场地示意 ----
+(() => {
+  const svg = $("#hero");
+  el("rect", { x: 30, y: 20, width: 260, height: 260, fill: "none", stroke: css("--axis"), "stroke-dasharray": "6 5" }, svg);
+  el("text", { x: 160, y: 14, "text-anchor": "middle", "font-size": 11, fill: css("--text-muted") }, svg).textContent = "3 m × 3 m 胶带框";
+  for (const [x, y, w, h] of [[200, 70, 40, 30], [70, 190, 34, 34]]) {
+    el("rect", { x, y, width: w, height: h, rx: 3, fill: css("--warn"), opacity: .55 }, svg);
+  }
+  el("text", { x: 220, y: 112, "text-anchor": "middle", "font-size": 10, fill: css("--text-muted") }, svg).textContent = "纸箱";
+  const man = el("g", { transform: "translate(110 70)" }, svg);
+  el("circle", { r: 7, fill: css("--target") }, man);
+  el("text", { y: -12, "text-anchor": "middle", "font-size": 10, fill: css("--text-muted") }, man).textContent = "人偶";
+  const ring = el("circle", { cx: 110, cy: 70, r: 10, fill: "none", stroke: css("--good"), "stroke-width": 2, opacity: 0 }, svg);
+  const car = el("g", {}, svg);
+  const fan = el("path", { d: fanPath(95, 27), fill: css("--s1"), opacity: .18 }, car);
+  const body = el("g", {}, car); drawCar(body, css("--s1"));
+  const label = el("text", { x: 320, y: 290, "text-anchor": "end", "font-size": 12, "font-weight": 600, fill: css("--text-primary") }, svg);
+  // 目标方位：从 (160,180) 看 (110,70)，约 -24°
+  const tgt = Math.atan2(110 - 160, -(70 - 180)) * 180 / Math.PI;
+  const K = [
+    { t: 0, x: 160, y: 180, a: 0, pan: 50, step: "搜索中" }, { t: 1.2, x: 160, y: 180, a: 0, pan: -50, step: "搜索中" },
+    { t: 1.6, x: 160, y: 180, a: 90, pan: 0, step: "搜索中" }, { t: 2.8, x: 160, y: 180, a: 90, pan: -50, step: "搜索中" },
+    { t: 3.3, x: 160, y: 180, a: 90, pan: 0, step: "看到 → 确认" }, { t: 4.0, x: 160, y: 180, a: 90, pan: tgt - 90, step: "看到 → 确认" },
+    { t: 5.0, x: 160, y: 180, a: tgt, pan: 0, step: "对准中" },
+    { t: 7.4, x: 160 + 88 * Math.sin(deg(tgt)), y: 180 - 88 * Math.cos(deg(tgt)), a: tgt, pan: 0, step: "靠近中" },
+    { t: 9.5, x: 160 + 88 * Math.sin(deg(tgt)), y: 180 - 88 * Math.cos(deg(tgt)), a: tgt, pan: 0, step: "已到达 · 声光" },
+  ];
+  K[4].pan = (K[3].pan + K[5].pan) / 2;
+  const f = (t) => {
+    const p = pose(K, t);
+    car.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.a})`);
+    fan.setAttribute("transform", `rotate(${p.pan})`);
+    fan.setAttribute("fill", p.step.startsWith("看到") || p.step === "对准中" ? css("--warn") : css("--s1"));
+    label.textContent = p.step;
+    const arr = t > 7.4;
+    ring.setAttribute("opacity", arr ? 1 - ((t - 7.4) % .7) / .7 : 0);
+    ring.setAttribute("r", arr ? 10 + ((t - 7.4) % .7) * 30 : 10);
+  };
+  f.svg = svg; loop(f, 9.5);
+})();
+
+// ---- 2 架构：数据流 ----
+(() => {
+  const svg = $("#arch");
+  const B = {
+    cam: [20, 40, 190, 64, "ESP32 摄像头", "320×240 · 约 7 帧/秒", "car"],
+    enh: [270, 40, 190, 64, "感知：增强 + YOLO", "mannequin-v6", "mate"],
+    dec: [520, 40, 200, 64, "决策：roam.py + patrol/", "扫哪里、去哪里、到没到", "me"],
+    act: [770, 40, 170, 64, "动作：脉冲 + 闭环", "转多少度 / 走多远", "me"],
+    fw: [520, 200, 420, 64, "固件 v3（Uno）", "脉冲计时 · 超时停车 · 急停 · 避障巡航 · 虚拟墙 · 到达闸门 · 声光", "me"],
+    mot: [270, 200, 190, 64, "电机 + 麦轮 + 舵机", "超声波 · 红外", "car"],
+    rec: [20, 200, 190, 64, "记录与复盘", "录像 · 运行记录 · 拼图", "me"],
+  };
+  const colors = { me: css("--s1"), mate: css("--target"), car: css("--text-muted") };
+  el("text", { x: 20, y: 24, "font-size": 12, fill: css("--text-muted") }, svg).textContent = "电脑";
+  el("line", { x1: 10, y1: 150, x2: 950, y2: 150, stroke: css("--grid"), "stroke-dasharray": "4 6" }, svg);
+  el("text", { x: 20, y: 172, "font-size": 12, fill: css("--text-muted") }, svg).textContent = "小车（只回画面，不回传传感器读数）";
+  const boxes = {};
+  for (const [k, [x, y, w, h, t, s, who]] of Object.entries(B)) {
+    const g = el("g", {}, svg);
+    el("rect", { x, y, width: w, height: h, rx: 10, fill: css("--surface-1"), stroke: colors[who], "stroke-width": who === "car" ? 1 : 2 }, g);
+    el("text", { x: x + 12, y: y + 26, "font-size": 14, "font-weight": 600, fill: css("--text-primary") }, g).textContent = t;
+    el("text", { x: x + 12, y: y + 47, "font-size": 11.5, fill: css("--text-secondary") }, g).textContent = s;
+    boxes[k] = g;
+  }
+  const ROUTES = {
+    loop: { cap: "完整一圈：画面经 WiFi 到电脑 → 增强、识别 → 决策 → 换成脉冲指令 → 固件按时长执行 → 车动了，画面变了，再看下一帧（闭环）。",
+      paths: [["M210 72 L270 72", "WiFi 画面", 240, 30], ["M460 72 L520 72", "检测框", 490, 30], ["M720 72 L770 72", "转 / 走", 745, 30], ["M855 104 L855 200", "WiFi 指令", 905, 156], ["M520 232 L460 232", "PWM", 490, 192], ["M365 200 C365 150 115 160 115 104", "车动了 → 新画面", 300, 128]] },
+    reflex: { cap: "车上反射：超声波 < 20 cm、到达闸门、心跳断 0.6 s、红外压线，固件当场处理，不等电脑（电脑也收不到这些读数）。",
+      paths: [["M365 264 C365 310 730 310 730 264", "超声波 / 红外读数", 548, 322], ["M520 216 L460 216", "停车 / 后退 / 转", 490, 192]] },
+    rec: { cap: "记录与复盘：每轮自动录像 + 运行记录 + 实验总表，离线把录像和决策对齐出拼图，按证据改。",
+      paths: [["M210 72 C240 72 240 232 210 232", "录像", 236, 150], ["M620 104 C620 150 160 150 160 200", "运行记录", 420, 140]] },
+  };
+  const layer = el("g", {}, svg);
+  el("defs", {}, svg).innerHTML = `<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="${css("--s3")}"/></marker>`;
+  let dots = [];
+  function show(name) {
+    layer.innerHTML = ""; dots = [];
+    const r = ROUTES[name];
+    $("#archcap").textContent = r.cap;
+    r.paths.forEach(([d, lab, lx, ly], i) => {
+      const p = el("path", { d, fill: "none", stroke: css("--s3"), "stroke-width": 2.5, "marker-end": "url(#ah)", "stroke-dasharray": "6 5" }, layer);
+      const L = p.getTotalLength();
+      el("text", { x: lx, y: ly, "text-anchor": "middle", "font-size": 11.5, fill: css("--s3"), "font-weight": 600 }, layer).textContent = lab;
+      dots.push({ p, L, i, n: r.paths.length, c: el("circle", { r: 5, fill: css("--s3") }, layer) });
+    });
+  }
+  document.querySelectorAll("#archbtns button").forEach((b) => b.onclick = () => {
+    document.querySelectorAll("#archbtns button").forEach((x) => x.classList.toggle("on", x === b)); show(b.dataset.flow);
+  });
+  show("loop");
+  const f = (t) => {
+    const per = 1.1;
+    dots.forEach((d) => {
+      const u = ((t / per) - d.i) % d.n;
+      const on = u >= 0 && u < 1;
+      d.c.setAttribute("opacity", on ? 1 : 0);
+      if (on) { const q = d.p.getPointAtLength(d.L * u); d.c.setAttribute("cx", q.x); d.c.setAttribute("cy", q.y); }
+      d.p.setAttribute("stroke-dashoffset", -t * 20);
+    });
+  };
+  f.svg = svg; loop(f, 1.1 * 6 * 10);
+})();
+
+// ---- 3 固件避障巡航 ----
+const CRUISE_STEPS = ["直走，超声波每 60 ms 测一次", "前方 < 20 cm → 后退约 5 cm", "左转约 45° 测一次", "右转约 90° 再测一次", "往更空的一边转（两边都堵 → 掉头）", "继续直走", "（另外）车底红外压到胶带 → 后退、往没压线的一侧转；画面长时间不动（顶到细腿）→ 电脑发 $N# 让固件马上避障一次"];
+$("#cruiseSteps").innerHTML = CRUISE_STEPS.map((s, i) => `<li data-n="${i < 6 ? i + 1 : "+"}">${s}</li>`).join("");
+let cruiseLoop;
+(() => {
+  const svg = $("#cruise");
+  el("rect", { x: 10, y: 10, width: 380, height: 280, rx: 8, fill: "none", stroke: css("--grid") }, svg);
+  el("rect", { x: 150, y: 40, width: 100, height: 46, rx: 4, fill: css("--warn"), opacity: .55 }, svg);
+  el("text", { x: 200, y: 68, "text-anchor": "middle", "font-size": 12, fill: css("--text-primary") }, svg).textContent = "纸箱";
+  el("rect", { x: 20, y: 60, width: 40, height: 120, rx: 4, fill: css("--warn"), opacity: .35 }, svg);
+  const trail = el("polyline", { fill: "none", stroke: css("--s3"), "stroke-width": 2, "stroke-dasharray": "3 4", points: "" }, svg);
+  const car = el("g", {}, svg);
+  const beam = el("path", { d: fanPath(60, 15), fill: css("--s2"), opacity: .25 }, car);
+  drawCar(el("g", {}, car), css("--s1"));
+  const dist = el("text", { x: 380, y: 280, "text-anchor": "end", "font-size": 12, "font-variant-numeric": "tabular-nums", fill: css("--text-secondary") }, svg);
+  const K = [
+    { t: 0, x: 200, y: 260, a: 0, step: 0 }, { t: 2.6, x: 200, y: 128, a: 0, step: 1 },
+    { t: 3.2, x: 200, y: 140, a: 0, step: 2 }, { t: 4.0, x: 200, y: 140, a: -45, step: 2 },
+    { t: 4.6, x: 200, y: 140, a: -45, step: 3 }, { t: 5.8, x: 200, y: 140, a: 45, step: 3 },
+    { t: 6.4, x: 200, y: 140, a: 45, step: 4 }, { t: 7.0, x: 200, y: 140, a: 70, step: 4 },
+    { t: 7.4, x: 200, y: 140, a: 70, step: 5 }, { t: 9.6, x: 340, y: 89, a: 70, step: 5 }, { t: 10.6, x: 340, y: 89, a: 70, step: 5 },
+  ];
+  let pts = [];
+  const f = (t) => {
+    const p = pose(K, t);
+    car.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.a})`);
+    if (t < 0.05) pts = [];
+    pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`); if (pts.length > 600) pts.shift();
+    trail.setAttribute("points", pts.join(" "));
+    // 前方到纸箱的距离（只在朝前时算，示意）：纸箱底边 y = 86，车头在 y - 14
+    const front = Math.abs(p.a) < 15 ? Math.max(0, (p.y - 14 - 86) / 2.2) : null;
+    dist.textContent = front !== null ? `超声波：${front.toFixed(0)} cm` : p.step >= 2 && p.step <= 4 ? "超声波：试探中" : "超声波：前方空";
+    beam.setAttribute("fill", front !== null && front < 20 ? css("--critical") : css("--s2"));
+    document.querySelectorAll("#cruiseSteps li").forEach((li, i) => li.classList.toggle("cur", i === p.step));
+  };
+  f.svg = svg; cruiseLoop = loop(f, 10.6);
+  $("#cruiseReplay").onclick = () => cruiseLoop.restart();
+})();
+
+// ---- 4 靠近绕障 ----
+(() => {
+  const svg = $("#detour");
+  el("rect", { x: 160, y: 96, width: 70, height: 36, rx: 4, fill: css("--warn"), opacity: .55 }, svg);
+  el("text", { x: 195, y: 119, "text-anchor": "middle", "font-size": 11, fill: css("--text-primary") }, svg).textContent = "纸箱";
+  el("circle", { cx: 210, cy: 30, r: 8, fill: css("--target") }, svg);
+  el("text", { x: 226, y: 34, "font-size": 11, fill: css("--text-muted") }, svg).textContent = "人偶";
+  const car = el("g", {}, svg);
+  el("line", { x1: 0, y1: -14, x2: 0, y2: -200, stroke: css("--target"), "stroke-dasharray": "3 4", opacity: .6 }, car);
+  drawCar(el("g", {}, car), css("--s1"));
+  const CAP = ["对准后靠近：框越来越大", "被拦住：固件闸门停车、画面不动，但框高 < 85% → 不是人偶，是障碍物", "麦轮往人偶那一侧横移 800 ms（约 10 cm）", "接着靠近，偏了由靠近的方向修正接手", "框高够了 → 到达 · 声光"];
+  const K = [
+    { t: 0, x: 200, y: 200, a: 0, box: .18, step: 0 }, { t: 2.0, x: 200, y: 150, a: 0, box: .53, step: 1 },
+    { t: 3.4, x: 200, y: 150, a: 0, box: .53, step: 2 }, { t: 4.6, x: 145, y: 150, a: 0, box: .5, step: 3 },
+    { t: 5.4, x: 145, y: 120, a: 12, box: .6, step: 3 }, { t: 7.4, x: 200, y: 58, a: 12, box: .88, step: 4 }, { t: 9.0, x: 200, y: 58, a: 12, box: .88, step: 4 },
+  ];
+  const f = (t) => {
+    const p = pose(K, t);
+    car.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${p.a})`);
+    $("#boxh").style.width = (p.box * 100) + "%";
+    $("#boxh").style.background = p.step === 1 ? css("--warn") : p.step === 4 ? css("--good") : css("--s3");
+    $("#boxhv").textContent = `${Math.round(p.box * 100)}% / 85%`;
+    $("#detourcap").textContent = CAP[p.step];
+  };
+  f.svg = svg; loop(f, 9.0);
+})();
+
+// ---- 5 转身角度对比 ----
+(() => {
+  const svg = $("#dial"), cx = 150, cy = 130, R = 92;
+  el("circle", { cx, cy, r: R, fill: "none", stroke: css("--grid") }, svg);
+  for (let a = 0; a < 360; a += 30) {
+    const x1 = cx + (R - 6) * Math.sin(deg(a)), y1 = cy - (R - 6) * Math.cos(deg(a)), x2 = cx + R * Math.sin(deg(a)), y2 = cy - R * Math.cos(deg(a));
+    el("line", { x1, y1, x2, y2, stroke: css("--axis") }, svg);
+  }
+  const ideal = el("path", { fill: "none", stroke: css("--s1"), "stroke-width": 3, "stroke-dasharray": "6 5" }, svg);
+  const real = el("path", { fill: "none", stroke: css("--s2"), "stroke-width": 6, "stroke-linecap": "round" }, svg);
+  const car = el("g", {}, svg); drawCar(el("g", { transform: "scale(.9)" }, car), css("--s1"));
+  const lab = el("text", { x: cx, y: 222, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: css("--text-primary") }, svg);
+  el("text", { x: 8, y: 16, "font-size": 11, fill: css("--s1") }, svg).textContent = "- - 指令 90°";
+  el("text", { x: 8, y: 32, "font-size": 11, fill: css("--s2") }, svg).textContent = "—— 实际";
+  const arc = (r, a) => {
+    a = Math.min(a, 359.9);
+    const x = cx + r * Math.sin(deg(a)), y = cy - r * Math.cos(deg(a));
+    return `M${cx} ${cy - r} A${r} ${r} 0 ${a > 180 ? 1 : 0} 1 ${x} ${y}`;
+  };
+  ideal.setAttribute("d", arc(R - 18, 90));
+  const V = [
+    { name: "假设 70°/s（11-26 前）", actual: 270, cap: "按 70°/s 算脉冲，车实际约快 3 倍：所有转身都严重过量（示意按 3 倍画）。→ 标定转速 + 对准改成每步 ≤ 15° 的闭环（D-020）" },
+    { name: "标定 213°/s", actual: 102, cap: "12-02 拿录像里的梯子、人偶当路标量出：「转 90°」实际约 102° → 标定值偏小" },
+    { name: "标定 240°/s（现在）", actual: 90, cap: "改成 240°/s（D-045）：对准小步实际 / 指令中位数 1.00（20 步）；扫描大转身只按标定、不跟在线学习走（D-050）" },
+  ];
+  let cur = 0, t0 = performance.now();
+  $("#dialbtns").innerHTML = V.map((v, i) => `<button data-i="${i}" class="${i ? "" : "on"}">${v.name}</button>`).join("");
+  document.querySelectorAll("#dialbtns button").forEach((b) => b.onclick = () => {
+    cur = +b.dataset.i; t0 = performance.now();
+    document.querySelectorAll("#dialbtns button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+  const f = () => {
+    const v = V[cur], u = reduceMotion ? 1 : Math.min(1, (performance.now() - t0) / 1600);
+    const e = 1 - Math.pow(1 - u, 3), a = v.actual * e;
+    real.setAttribute("d", arc(R - 4, Math.max(a, .1)));
+    car.setAttribute("transform", `translate(${cx} ${cy}) rotate(${a})`);
+    lab.textContent = `指令 90° → 实际 ${v.actual === 270 ? "约 3 倍" : Math.round(a) + "°"}`;
+    $("#dialcap").textContent = v.cap;
+  };
+  f.svg = svg; loop(f, 1e9);
+})();
+
+// ---- 8 声光 ----
+(() => {
+  let ac = null, arrivedTimer = null;
+  const led = $("#led");
+  $("#sigbtns").innerHTML = SIGNALS.map((s, i) => `<button data-i="${i}">$L${s.n}# ${s.k}</button>`).join("");
+  function pick(i) {
+    const s = SIGNALS[i];
+    document.querySelectorAll("#sigbtns button").forEach((b) => b.classList.toggle("on", +b.dataset.i === i));
+    clearTimeout(arrivedTimer);
+    led.style.cssText = "";
+    led.className = "led " + s.k;
+    // found 快闪 1.2 s 后常亮；arrived 警笛 3.2 s 后绿灯常亮（SIGNALS.md）
+    if (s.k === "found") arrivedTimer = setTimeout(() => { led.style.animation = "none"; led.style.background = "#f2c200"; }, 1200);
+    if (s.k === "arrived") arrivedTimer = setTimeout(() => led.classList.add("done"), 3200);
+    $("#signame").textContent = s.name;
+    $("#sigdesc").textContent = s.desc;
+    $("#sigplay").disabled = !s.tones.length;
+    $("#sigplay").textContent = s.tones.length ? "▶ 试听" : "（这个状态没有声音）";
+    $("#sigplay").onclick = () => {
+      pick(i);
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const now = ac.currentTime + .05;
+      for (const [hz, at, dur] of s.tones) {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = "square"; o.frequency.value = hz; g.gain.value = .05;
+        o.connect(g).connect(ac.destination); o.start(now + at); o.stop(now + at + dur);
+      }
+    };
+  }
+  document.querySelectorAll("#sigbtns button").forEach((b) => b.onclick = () => pick(+b.dataset.i));
+  pick(3);
+})();
+</script>
+</body>
+</html>
