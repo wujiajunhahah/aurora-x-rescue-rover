@@ -14,7 +14,16 @@
    ```bash
    ./scripts/setup.sh
    ```
-3. **拿演示权重**：`models/mannequin-v6.pt` 不入库（新权重都不入库），向吴嘉俊要这个文件，放进仓库的 `models/`。
+3. **拿演示权重**：`models/mannequin-v6.pt` 不入库（新权重都不入库），在仓库的 GitHub release
+   [`vision-mannequin-v6-20261202`](https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v6-20261202) 里
+   （要有仓库权限、装好 `gh` 并登录）。在仓库根目录下载并核对：
+   ```bash
+   gh release download vision-mannequin-v6-20261202 --pattern mannequin-v6.pt --pattern SHA256SUMS --dir models
+   ```
+   ```bash
+   cd models && shasum -a 256 -c SHA256SUMS && cd ..
+   ```
+   输出 `mannequin-v6.pt: OK` 就对了。没有 `gh` 就在网页上下载这两个文件放进 `models/`。
    没有它也能跑，但只能用对照目标：所有 `find.py` 命令后面加 `--target mannequin-cv`（识别差很多，12-02 家里认不出人偶）。
 4. 出发前离线自检（断网沙盒里查依赖、模型、控制台、三个阶段演练、固件编译，约 4 min）：
    ```bash
