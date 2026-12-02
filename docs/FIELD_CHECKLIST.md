@@ -51,7 +51,7 @@
 
 随时停车：终端 Ctrl+C / 控制台 E-STOP / 最后手段关电池开关。
 
-人偶停得太近或碰到（贴近后检测不到时会小步盲走，最多 6 步 × 250 ms，超声波测不到细腿时不会提前停）：在 `config/targets.json` 的 `mannequin` → `patrol` 里加 `"approach_blind_steps": <更小的数>`，重新运行 find.py（D-042）。
+人偶停得太近或碰到：12-02 起框占满画面后只再走 2 小步（`final_steps`，原来 4 步在家里地板上撞上，D-047），第一步也按对准时的框选步长；还碰就看是哪条路——贴近后检测不到时会小步盲走（最多 6 步 × 250 ms，超声波测不到细腿时不会提前停）：在 `config/targets.json` 的 `mannequin` → `patrol` 里加 `"approach_blind_steps": <更小的数>`，重新运行 find.py（D-042）。
 
 ## 3. 演示（都不需要网）
 | 内容 | 怎么打开 |

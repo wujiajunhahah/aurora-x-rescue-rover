@@ -94,7 +94,7 @@
 |---|---|
 | 控制台启动到检测器就绪 | 约 2 s（以前偶尔 63 s：ultralytics 离线查 DNS 等超时，已设 `YOLO_OFFLINE=1`） |
 | 旧演示直线一段（`--leg 3`；12-01 起换成扩展方形） | 约 19.5 s 掉头一次（估 18 s），转 135°，左右交替 |
-| 人偶停车 | 超声波 10 cm 或框占满画面后再走 4 小步（`config/targets.json` 的 `arrive_cm` / `final_steps`）；碰到就把 `final_steps` 改 3；太近看不清时最多盲走 6 步（`approach_blind_steps`），盲走时碰到就把它调小 |
+| 人偶停车 | 超声波 10 cm 或框占满画面后再走 2 小步（`config/targets.json` 的 `arrive_cm` / `final_steps`；12-02 家里地板上 4 步撞上，改回 2，D-047）；还碰到就改 1；太近看不清时最多盲走 6 步（`approach_blind_steps`），盲走时碰到就把它调小 |
 | 烧录 | 3~5 min（arduino-cli 启动 + 编译 2~4 min，写入 20~40 s）；串口号会变，用 `PORT=$(ls /dev/cu.wchusbserial* \| head -1)` |
 
 （11-30 的旧演示：巡航直线约 3 m 掉头再偏 45°、看到人偶交给巡检、原地扫 8 s 没锁定就回巡航。12-01 起换成上面 find.py 的三个阶段；靠近途中跟丢先后退 0.3 s 再扫（D-034）保留。）
@@ -162,7 +162,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
    车头对着目标 ±6° 内、连续 2 帧看到，才算对准，然后摄像头回正。
 6. **靠近**：一小步一小步前进，**每步都重新检测**，偏差超过 8° 先原地修正。
    瓶子：框高占画面 85%（约 25~30 cm）停车。
-   人偶：按框高判断远近；框高**连续 2 帧 ≥ 95%** 就算到了，再直走 4 小步停车（`final_steps`）——人偶腿细，超声波常测不到，不能只靠它；超声波到达距离 10 cm 兜底（到达闸门开着时固件 15 cm 急停让位）。太近看不清时盲走几步，走完且之前的框已经够大，也算到达。
+   人偶：按框高判断远近；框高**连续 2 帧 ≥ 95%** 就算到了（对准时就占满画面也算），再直走 2 小步停车（`final_steps`）；靠近的第一步按对准时看到的框选步长，很近就走小步（D-047）——人偶腿细，超声波常测不到，不能只靠它；超声波到达距离 10 cm 兜底（到达闸门开着时固件 15 cm 急停让位）。太近看不清时盲走几步，走完且之前的框已经够大，也算到达。
    很近之后突然小一截的框（比上一个框小到 70% 以下，`close_shrink`）当没看到、接着盲走，不按它改迈大步（11-30 17:54 就是这样冲到人偶腿上的，D-042）。
    很近时（框高 ≥ 85%）检测框中心会乱跳，方向按最近 3 帧的中位数修正，门槛放宽一半，不再每帧来回扭。
    想再近：`config/targets.json` 里 `mannequin` 的 `final_steps` 加 1（每步约 4 cm）；想远：减 1 或把 `arrive_box_h` 调小。超声波 `arrive_cm` 现在是 10（11-30 改，固件急停已让位）。
@@ -196,7 +196,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 | `Car did not seem to turn` / `The car is not turning…` | 车身没转：轮子架空、没电或指令没送到 |
 | `Commands are not reaching the car` | 指令发不出去（WiFi 断了），巡检已停 |
 | `Target fills 97% of the frame` | 人偶视觉到达（框高连续 2 帧够了） |
-| `Almost there, 4 short step(s) to go` | 视觉到达后直走最后几小步，不再看框 |
+| `Almost there, 2 short step(s) to go` | 视觉到达后直走最后几小步（都是小步），不再看框 |
 | `Ignored a box at 53% of the last size: …` | 已经很近，又来一个小一截的框（只框到一部分或误检）：不当真，接着小步走（D-042） |
 | `Arrived: too close to see, crept the last steps` | 太近看不清，盲走几步走完，算到达 |
 | `Arrived: …` | 到达停车 |
