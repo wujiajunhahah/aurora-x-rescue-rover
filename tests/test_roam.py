@@ -74,10 +74,16 @@ def test_stage2_scans_moves_straight_then_scans_again(monkeypatch):
     assert r.turns == 0  # 第一段沿车头直走，不转
 
 
-def test_stage3_moves_by_firmware_cruise(monkeypatch):
-    r, fake = _run_stage(3, monkeypatch)
-    assert r.result == "ARRIVED" and r.stations == 2
-    assert [b for b in fake.paths("/api/cruise") if b.get("action") == "start"]  # 避障巡航挪地方
+def test_stage3_cruises_and_searches_at_the_same_time(monkeypatch):
+    """D-052：一开始就避障巡航、同时识别；认出就停下确认，
+    第 1 次没确认住就接着巡航，第 2 次到达。"""
+    dets = [{"conf": 0.8, "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.5}]
+    r, fake = _run_stage(3, monkeypatch, fake=_FakeConsole(dets=dets), ignore_after_miss_s=0.01)
+    assert r.result == "ARRIVED" and r.stations == 2 and r.handoffs == 2
+    first = next(p for p, b in fake.calls if p in ("/api/cruise", "/api/patrol"))
+    assert first == "/api/cruise"  # 先走，不先原地扫
+    assert len([b for b in fake.paths("/api/cruise") if b.get("action") == "start"]) == 2
+    assert [b["sweeps"] for b in fake.paths("/api/patrol") if b.get("action") == "start"] == [1, 1]
     assert not [b for b in fake.paths("/api/pulse") if b and b.get("motion") == "forward"]
 
 

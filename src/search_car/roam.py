@@ -2,7 +2,7 @@
 
 stage 1 原地找：原地把所有方向扫全（巡检：舵机 4 个视点 × 车身每次转 90°），看到 → 对准 → 靠近 → 停。
 stage 2 走着找：原地扫满一整圈 → 没有 → 转 leg_turn_deg → 直走 leg_m（摄像头边走边左右扫）→ 再扫一整圈 …
-stage 3 避障找：和 2 完全一样，只是「直走」换成固件避障巡航（自己躲障碍物、后退转向）。
+stage 3 避障找：固件避障巡航一直走，摄像头同时左右扫、一直识别；认出就停下对准靠近，没确认住就接着走（D-052）。
 走的途中看到目标 → 停下交给巡检（扫、对准、靠近）。stage 0 = 只避障巡航不找（避障 / 架空测试用）。
 
 只经控制台 HTTP 接口（console_client.api）说话，不知道终端、网页、记录文件：
@@ -47,6 +47,7 @@ class RoamConfig:
     min_conf: float = 0.45  # 走的途中置信度至少这么高才算看到
     seen_frames: int = 2  # 走的途中 seen_window_s 秒内至少这么多「不同的帧」看到才停下（单帧误检不停）
     seen_window_s: float = 1.5
+    ignore_after_miss_s: float = 5.0  # stage 3：停下没确认住、接着巡航后，这么久不理识别结果
     record: bool = True  # 每轮自动录像（控制台 /api/record）
 
 
@@ -139,6 +140,9 @@ class Roam:
             r.stations = 1
             self._finish(self._patrol(sweeps=0))
             return
+        if c.stage == 3:
+            self._cruise_and_search()
+            return
         legs = square_spiral(c.leg_m, c.area_m / 2)
         first = True
         while not self._halt.is_set() and self._left() > 0:
@@ -151,6 +155,24 @@ class Roam:
                 self._turn(c.leg_turn_deg)
             first = False
             self._move(next(legs) / c.forward_mps, seek=True)  # 看到目标会提前停下，回到上面扫
+        r.stop_reason = r.stop_reason or ("stopped" if self._halt.is_set() else "time up")
+
+    def _cruise_and_search(self) -> None:
+        """stage 3：避障巡航和识别同时跑（D-052）。固件一直走、自己避障；摄像头左右扫、一直识别；
+        两帧认出就停车，原地确认 → 对准 → 靠近；没确认住（误报 / 跟丢）就接着巡航，
+        头 ignore_after_miss_s 秒不理识别结果，免得刚走又被同一个误报叫停。"""
+        c, r = self.cfg, self.res
+        ignore = 0.0
+        while not self._halt.is_set() and self._left() > 0:
+            if not self._move(self._left(), seek=True, ignore_s=ignore):
+                break
+            r.stations += 1
+            p = self._patrol(sweeps=1)
+            if p.get("phase") in ("ARRIVED", "LOCKED", "ABORTED") or self._halt.is_set():
+                self._finish(p)
+                return
+            self._log(f"not confirmed here ({p.get('message', '')}) -> cruise on")
+            ignore = c.ignore_after_miss_s
         r.stop_reason = r.stop_reason or ("stopped" if self._halt.is_set() else "time up")
 
     def _finish(self, p: dict) -> None:
@@ -180,7 +202,7 @@ class Roam:
         return p
 
     # ---------- 换地方 ----------
-    def _move(self, seconds: float, seek: bool) -> bool:
+    def _move(self, seconds: float, seek: bool, ignore_s: float = 0.0) -> bool:
         """走 seconds 秒：stage 2 直走（连续前进脉冲），stage 3 / 0 固件避障巡航；摄像头左右扫。
         seek 时看到目标就停，返回 True。"""
         c, r = self.cfg, self.res
@@ -199,6 +221,7 @@ class Roam:
         last_frame = None
         self._servo(views[0])
         t_end = time.monotonic() + max(0.0, min(seconds, self._left()))
+        seek_from = time.monotonic() + ignore_s  # 这之前看到的不算（刚放过一个误报）
         view_until, pulse_until = time.monotonic() + c.sweep_dwell_s, 0.0
         try:
             while not self._halt.is_set():
@@ -227,7 +250,9 @@ class Roam:
                         prev = last_at.get(vi)
                         still = (
                             still + 1
-                            if prev is not None and abs(cur - prev).mean() < c.stall_change
+                            if cur is not None
+                            and prev is not None
+                            and abs(cur - prev).mean() < c.stall_change
                             else 0
                         )
                         last_at[vi] = cur
@@ -241,7 +266,7 @@ class Roam:
                     view_until = now + c.sweep_dwell_s
                 det = st["detector"]
                 dets = [x for x in det.get("detections", []) if x.get("conf", 0) >= c.min_conf]
-                if seek and dets and det.get("processed") != last_frame:  # 同一帧只算一次
+                if seek and dets and now >= seek_from and det.get("processed") != last_frame:  # 同一帧只算一次
                     last_frame = det.get("processed")
                     hits = [t for t in hits if now - t < c.seen_window_s] + [now]
                     if len(hits) >= c.seen_frames:
@@ -317,5 +342,7 @@ def _small(jpeg: bytes):
     import cv2
     import numpy as np
 
-    g = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
+    g = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE) if jpeg else None
+    if g is None:  # 取画面失败（WiFi 卡了）：这次不判断车有没有被顶住，别让整轮崩掉
+        return None
     return cv2.resize(g, (32, 24), interpolation=cv2.INTER_AREA).astype("float32")
