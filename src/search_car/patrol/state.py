@@ -19,6 +19,7 @@ class _Rotation:
     ms: int = 0  # 计划总时长
     pieces: int = 1  # 分几段发（每段都有一次起转/滑行）
     ref: object = None  # 开始转之前最后一帧的签名
+    rate: float = 0.0  # 这次按多少度/秒算的脉冲（途中刹车时据此估已经转了多少）
 
 
 @dataclass

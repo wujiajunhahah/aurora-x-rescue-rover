@@ -154,6 +154,10 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
         """每次巡检从标定值出发；自检/对准中按画面实测纠正（转向、舵机方向、转速）。"""
         self.rot_sign, self.pan_sign = self.cfg.rotate_sign, self.cfg.pan_sign
         self.turn = TurnModel(self.cfg.rotate_deg_per_s)
+        # 扫描换扇区的大转身只按标定：在线学习只见过对准时 60~90 ms 的小脉冲，
+        # 外推到 375 ms 会跳 ±35%
+        # （12-02 真车学出 184~322°/s，「转 90°」发成 416~490 ms）；标定本来就是用大脉冲量的
+        self.cal_turn = TurnModel(self.cfg.rotate_deg_per_s)
         self._dir_known, self._align_turn = False, None
         self._gate = self.cfg.confirm_max_jump_deg  # 对准时只认预计方位附近的检测
         self._stale, self._fresh_at, self._recover = None, 0.0, False
@@ -272,17 +276,21 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
             self._approach_lost(now, "No fresh frames while approaching")
 
     # ---------------- 转动 ----------------
-    def _start_rotation(self, now: float, deg: float) -> None:
-        """把转角换算成脉冲，按 max_pulse_ms 切段；每段等执行器做完再发下一段。"""
+    def _start_rotation(self, now: float, deg: float, turn: TurnModel | None = None) -> None:
+        """把转角换算成脉冲，按 max_pulse_ms 切段；每段等执行器做完再发下一段。
+
+        turn：按哪个转动模型换算（默认在线学习的；扫描大转身传标定的 cal_turn）。
+        """
+        turn = turn or self.turn
         self._flush_marks()  # 车头一动，之后看到的就不是同一个朝向了：当前扇区先收尾
         direction = 1 if deg > 0 else -1
-        total = max(self.turn.ms(deg), self.cfg.min_pulse_ms)
+        total = max(turn.ms(deg), self.cfg.min_pulse_ms)
         chunks = []
         while total > 0:
             c = min(total, self.cfg.max_pulse_ms)
             chunks.append(max(int(round(c)), self.cfg.min_pulse_ms))
             total -= c
-        planned = direction * sum(self.turn.deg(c) for c in chunks)
+        planned = direction * sum(turn.deg(c) for c in chunks)
         heading0, self.heading = self.heading, self.heading + planned
         if self.target_rel is not None:
             self.target_rel -= planned  # 车头转过去了，目标相对车头的方位跟着变
@@ -298,6 +306,7 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
             ms=sum(chunks),
             pieces=len(chunks),
             ref=self._sig_last,
+            rate=turn.rate,
         )
         self._last_turn_ms = sum(chunks)
         self._step_rotation(now)

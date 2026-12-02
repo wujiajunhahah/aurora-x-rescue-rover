@@ -128,12 +128,12 @@ class ScanPhase:
         # 先「扭头」：摄像头转向转动一侧，新方向一进视野就能看到（转身途中发现目标会刹车）
         lead = max(self.cfg.viewpoints, key=lambda v: self._pan(v) * self.cfg.body_step_deg)
         self._move_servo(lead)
-        self._start_rotation(now, self.cfg.body_step_deg)
+        self._start_rotation(now, self.cfg.body_step_deg, self.cal_turn)
 
     # ---------------- 转身途中刹车 ----------------
     def _turned_at(self, rot: _Rotation, t: float) -> float:
         """t 时刻这次转动已经转了多少度（画面坐标，带正负）。"""
-        done = min(abs(rot.deg), self.turn.rate * max(0.0, t - rot.t0))
+        done = min(abs(rot.deg), (rot.rate or self.turn.rate) * max(0.0, t - rot.t0))
         return math.copysign(done, rot.deg)
 
     def _turn_interrupted(self, now: float) -> bool:

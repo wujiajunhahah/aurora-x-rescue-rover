@@ -885,3 +885,17 @@ def test_target_that_already_fills_the_frame_goes_straight_to_the_last_steps():
 def test_mannequin_takes_two_last_steps():
     """12-02 家里地板上最后 4 小步撞上人偶（第 3 步时腿已贴在画面边上），改回 2 步（D-047）。"""
     assert _mannequin_cfg().final_steps == 2
+
+
+def test_sector_turn_uses_the_calibrated_rate_not_the_learned_one():
+    """真车 12-02：对准时 60~90 ms 的小脉冲学出 184~322°/s，扫描「转 90°」跟着发成 416~490 ms
+    （13:12 那轮多转到约 114°）。大转身只按标定（标定本来就是用大脉冲量的），小步照旧在线学。"""
+    act = _Recorder()
+    patrol = Patrol(act, PatrolConfig(rotate_deg_per_s=240.0, body_step_deg=90.0))
+    patrol.start(0.0)
+    patrol.turn.rate = 184.0  # 对准时学偏了
+    patrol._turn_to_next_sector(0.0)
+    assert [ms for kind, ms in act.moves if kind == "rotate"] == [375]
+    act.moves.clear()
+    patrol._start_rotation(1.0, 15.0)  # 对准小步：按学到的
+    assert [ms for kind, ms in act.moves if kind == "rotate"] == [round(15 / 184 * 1000)]
