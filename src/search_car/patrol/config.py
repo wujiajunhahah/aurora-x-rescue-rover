@@ -54,6 +54,10 @@ class PatrolConfig:
     body_step_deg: float = 120.0
     drive: bool = True  # False：只转摄像头舵机找，车轮一概不动（桌面实验用）
     max_revolutions: int = 2
+    # 只扫一圈就换地方时（start(sweeps>0)，走着找 / 避障找）：在这个地方跟丢几次就算扫完、
+    # 换地方；0 = 不限。
+    # 跟丢会把这个地方的扫描进度清零：12-02 15:00 真车一直追饮料箱上的字，这个地方永远扫不完
+    spot_max_losses: int = 2
     keep_searching: bool = (
         False  # True：扫完一整圈没找到不结束，重置覆盖图接着找（演示用，控制台默认开）
     )

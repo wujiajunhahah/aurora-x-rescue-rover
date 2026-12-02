@@ -899,3 +899,19 @@ def test_sector_turn_uses_the_calibrated_rate_not_the_learned_one():
     act.moves.clear()
     patrol._start_rotation(1.0, 15.0)  # 对准小步：按学到的
     assert [ms for kind, ms in act.moves if kind == "rotate"] == [round(15 / 184 * 1000)]
+
+
+def test_spot_scan_moves_on_after_losing_the_target_twice():
+    """真车 12-02 15:00 走着找：一直追饮料箱上的字，跟丢会把这个地方的进度清零，永远扫不完。
+
+    只扫一圈就换地方时（sweeps>0）跟丢 2 次就算扫完；原地找（sweeps=0）照旧一直找。
+    """
+    for sweeps, expect in ((1, "NOT_FOUND"), (0, "SCAN")):
+        patrol = Patrol(_Recorder(), _mannequin_cfg())
+        patrol.start(0.0, sweeps=sweeps)
+        patrol._lost(1.0, "Target lost while aligning")
+        assert patrol.s.phase == "SCAN"
+        patrol._lost(2.0, "Target lost while approaching")
+        assert patrol.s.phase == expect, (sweeps, patrol.s.message)
+        if sweeps:
+            assert patrol.s.message == "Lost it 2x here, moving on"

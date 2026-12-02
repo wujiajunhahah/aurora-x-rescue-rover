@@ -195,7 +195,9 @@ def test_auto_calibration_on_simulator_measures_true_values():
     assert app.calib["state"] == "done", app.calib
     assert abs(r["hfov_deg"] - 62) < 6
     assert "servo_center" not in r  # 前进测车头方向默认不做，舵机中心手动设
-    assert abs(r["rotate_deg_per_s"] - 70 * 1.12) < 10
+    import search_car.mock as mock
+
+    assert abs(r["rotate_deg_per_s"] - mock.ROTATE_DEG_PER_S) < 0.05 * mock.ROTATE_DEG_PER_S
     assert r["pan_sign"] == 1 and r["rotate_sign"] == 1
     assert app.patrol_cfg.hfov_deg == r["hfov_deg"]  # 立即生效
     after = cfg_file.read_text() if cfg_file.exists() else None

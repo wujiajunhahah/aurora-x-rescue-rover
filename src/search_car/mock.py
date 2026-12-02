@@ -22,10 +22,13 @@ from pathlib import Path
 from .camera import FrameHub
 from .detection import Detection
 from .link import SERVO_CENTER
+from .patrol.config import PatrolConfig
 from .protocol import Motion
 
 HFOV = 62.0  # 度，示意
-ROTATE_DEG_PER_S = 70 * 1.12  # 故意比巡检默认标定值快 12%
+# 故意比巡检默认转速快 12%（巡检默认值从 70 改成 200 后，这里一直停在 78°/s，模拟车只转该转的四成；
+# 扇区大转身不再跟在线学习走以后（D-050）这个差别就露出来了）
+ROTATE_DEG_PER_S = PatrolConfig.rotate_deg_per_s * 1.12
 FENCE_M = 1.5  # 胶带围栏的半边长：以起点为中心 3 m × 3 m
 # 目标按木质人偶算（最终目标，约 45 cm 高、20 cm 宽；摄像头离地 10 cm）：
 # 框高约 = BOX_H_1M / 距离（米），1 m 外半个画面，0.5 m 以内就比画面还高

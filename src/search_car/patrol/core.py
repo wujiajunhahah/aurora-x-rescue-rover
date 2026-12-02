@@ -29,6 +29,7 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
     ):
         self.act, self.cfg = actuator, cfg or PatrolConfig()
         self.sweeps, self.sweeps_done = 0, 0  # start(sweeps=…) 设定：只扫几整圈
+        self.losses = 0  # 这一次巡检跟丢了几次
         self._log = log or (lambda msg: None)
         self._lock = threading.RLock()
         self._frames: list[tuple[float, list[Detection], object]] = []
@@ -55,7 +56,7 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
     def start(self, now: float, sweeps: int = 0) -> None:
         """开始巡检。sweeps > 0：所有方向扫满 sweeps 整圈还没找到就结束（NOT_FOUND）。"""
         with self._lock:
-            self.sweeps, self.sweeps_done = max(0, int(sweeps)), 0
+            self.sweeps, self.sweeps_done, self.losses = max(0, int(sweeps)), 0, 0
             self.s = _State()
             self.heading, self._rot = 0.0, None
             self.coverage.reset()
@@ -346,6 +347,10 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
     def _lost(self, now: float, why: str) -> None:
         """丢失：从最后已知方向附近重新扫（优先看离它近的视点），并重置覆盖统计。"""
         self._event(why)
+        self.losses += 1
+        if self.sweeps and self.cfg.spot_max_losses and self.losses >= self.cfg.spot_max_losses:
+            self._finish("NOT_FOUND", f"Lost it {self.losses}x here, moving on")  # 换个地方再看
+            return
         self.last_size = 0.0
         last = self.target_rel or 0.0
         self.target_rel = None
