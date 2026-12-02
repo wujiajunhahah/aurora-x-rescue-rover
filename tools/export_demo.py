@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,9 @@ def start(key: str, trace: Path) -> tuple[subprocess.Popen, float]:
     env.update({f"SEARCH_CAR_MOCK_{k}": v for k, v in sc["env"].items()})
     cmd = [sys.executable, str(ROOT / "tools" / "find.py"), "--mock", "--yes", "--rounds", "1"]
     cmd += ["--stage", str(sc["stage"]), "--seconds", str(sc["seconds"])]
+    # macOS：跑的时候别睡。12-02 导出到一半睡着，轨迹里空了几段几百秒，那份作废
+    if shutil.which("caffeinate"):
+        cmd = ["caffeinate", "-i", *cmd]
     return subprocess.Popen(
         cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     ), time.time()
