@@ -21,10 +21,16 @@ def main() -> int:
     parser.add_argument("--no-flip", action="store_true", help="Show the original camera feed.")
     parser.add_argument("--no-center", action="store_true", help="Keep the current pan angle.")
     parser.add_argument("--person", action="store_true", help="Show YOLO26n person detections.")
-    parser.add_argument("--record", action="store_true",
-                        help="Save the oriented camera frames before enhancement or detection.")
-    parser.add_argument("--compare", action="store_true",
-                        help="Compare person detections on the same raw and enhanced frame.")
+    parser.add_argument(
+        "--record",
+        action="store_true",
+        help="Save the oriented camera frames before enhancement or detection.",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="Compare person detections on the same raw and enhanced frame.",
+    )
     args = parser.parse_args()
 
     model = None
@@ -100,8 +106,16 @@ def main() -> int:
                     hits[label] += int(count > 0)
                     panel = result.plot(line_width=1, font_size=9)
                     title = f"{label} | person: {count}" if args.compare else f"person: {count}"
-                    cv2.putText(panel, title, (6, 19), cv2.FONT_HERSHEY_SIMPLEX,
-                                0.55, (0, 255, 255), 1, cv2.LINE_AA)
+                    cv2.putText(
+                        panel,
+                        title,
+                        (6, 19),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55,
+                        (0, 255, 255),
+                        1,
+                        cv2.LINE_AA,
+                    )
                     panels.append(panel)
                 frame_for_display = cv2.hconcat(panels) if args.compare else panels[0]
                 sample_frames += 1

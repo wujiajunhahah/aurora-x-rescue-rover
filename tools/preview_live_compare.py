@@ -69,7 +69,8 @@ def main():
     model = YOLO(weights)
     person_id = next(key for key, name in model.names.items() if name == "person")
     capture = cv2.VideoCapture(
-        STREAM_URL, cv2.CAP_FFMPEG,
+        STREAM_URL,
+        cv2.CAP_FFMPEG,
         [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000],
     )
     if not capture.isOpened():
@@ -88,13 +89,16 @@ def main():
             sequence, received, frame = reader.next(sequence)
             frame = frame if args.no_flip else cv2.flip(frame, -1)
             started = monotonic()
-            shown = comparison_frame(
-                model, person_id, frame, 0.25, sequence, "Car camera", "LIVE"
-            )
+            shown = comparison_frame(model, person_id, frame, 0.25, sequence, "Car camera", "LIVE")
             cv2.putText(
-                shown, f"Pair processing: {(monotonic()-started)*1000:.0f} ms"
-                f" | received frame age: {(monotonic()-received)*1000:.0f} ms",
-                (12, 648), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (235, 235, 235), 1,
+                shown,
+                f"Pair processing: {(monotonic() - started) * 1000:.0f} ms"
+                f" | received frame age: {(monotonic() - received) * 1000:.0f} ms",
+                (12, 648),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.42,
+                (235, 235, 235),
+                1,
                 cv2.LINE_AA,
             )
             cv2.imshow(WINDOW, shown)

@@ -3,3 +3,4 @@ opencv-python>=4.8
 websocket-client>=1.6
 ultralytics>=8.4
 pyserial
+mcp>=2.3,<3  # 大模型驱动层的 MCP 服务（src/search_car/agent/，按 2.x 的 MCPServer 写）

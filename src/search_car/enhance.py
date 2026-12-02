@@ -26,13 +26,11 @@ def wiener_deblur(luma, sigma, regularization):
     padded = cv2.copyMakeBorder(luma, radius, radius, radius, radius, cv2.BORDER_REFLECT)
     kernel = cv2.getGaussianKernel(2 * radius + 1, sigma)
     psf = np.zeros(padded.shape, dtype=np.float64)
-    psf[:len(kernel), :len(kernel)] = kernel @ kernel.T
+    psf[: len(kernel), : len(kernel)] = kernel @ kernel.T
     psf = np.roll(psf, (-radius, -radius), axis=(0, 1))
     transfer = np.fft.rfft2(psf)
     # Normalize DC gain to preserve a constant image's brightness.
-    inverse = (1 + regularization) * transfer.conj() / (
-        np.abs(transfer) ** 2 + regularization
-    )
+    inverse = (1 + regularization) * transfer.conj() / (np.abs(transfer) ** 2 + regularization)
     restored = np.fft.irfft2(np.fft.rfft2(padded) * inverse, s=padded.shape, axes=(0, 1))
     cropped = restored[radius:-radius, radius:-radius]
     return np.clip(np.rint(cropped), 0, 255).astype(np.uint8)
@@ -41,8 +39,7 @@ def wiener_deblur(luma, sigma, regularization):
 class FrameEnhancer:
     def __init__(self, clip_limit=2.0, sharpen_gain=0.5, deblur_sigma=0, wiener_k=0.01):
         self.clahe = (
-            cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(8, 8))
-            if clip_limit > 0 else None
+            cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=(8, 8)) if clip_limit > 0 else None
         )
         self.sharpen_gain = sharpen_gain
         self.deblur_sigma = deblur_sigma
