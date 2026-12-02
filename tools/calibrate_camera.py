@@ -1,7 +1,7 @@
 """巡检参数标定：用摄像头自己测视场角、舵机方向、原地转速，以及检测器的单帧检测率。
 
 舵机和转向标定已并进控制台：第一次点 Start 巡检时自动先做，
-或在 Sensors → Preflight 点 Calibrate now。
+或在控制台侧栏「传感器 → 开车前检查」点「重新标定」。
 这个脚本只是命令行入口（先启动控制台服务，真机或 --mock）：
     ../.venv/bin/python tools/calibrate_camera.py auto     # 舵机 + 原地左右小转，立即生效
     ../.venv/bin/python tools/calibrate_camera.py detect   # 单帧检测率（目标放在 1~3 m，持续 20 s）

@@ -88,7 +88,7 @@ $env:PYTHONPATH = "src"
 
 ### 整车巡检
 
-先看 [APP.md](APP.md) 的最快上手和 [PATROL.md](PATROL.md)。`--target mannequin-v6`（默认）是贴膜人偶：固定增强 + 专用人偶权重，权重 `models/mannequin-v6.pt` 不入库，换电脑要拷；`--target mannequin-cv`是同一套增强配 COCO「人」类，留作对照；`--target mannequin`为原画人偶，瓶子相关试验见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)。运行涉及运动前核对固件、安全状态与场地，新的运动代码首次架空车轮测试。固件v2含保护逻辑，其各项独立实车验收见项目状态。
+先看 [APP.md](APP.md) 的最快上手和 [PATROL.md](PATROL.md)。`--target mannequin-v6`（默认）是贴膜人偶：固定增强 + 专用人偶权重，权重 `models/mannequin-v6.pt` 不入库，换电脑要拷；`--target mannequin-cv`是同一套增强配 COCO「人」类，留作对照；`--target mannequin`为原画人偶，操作见 [OPERATION.md](OPERATION.md)，瓶子相关试验见 [archive/EXPERIMENT_OOLONG.md](archive/EXPERIMENT_OOLONG.md)。运行涉及运动前核对固件、安全状态与场地，新的运动代码首次架空车轮测试。固件v2含保护逻辑，其各项独立实车验收见项目状态。
 
 ## 后续视觉工作怎样接续
 

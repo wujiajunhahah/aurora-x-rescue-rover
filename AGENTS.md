@@ -56,10 +56,10 @@ PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload 
 ./scripts/run_console.sh --mock    # 手机/电脑控制台（模拟器）；真机去掉 --mock，见 docs/APP.md
 .venv/bin/python tools/calibrate_camera.py servo|rotate|detect   # 巡检标定（需控制台服务在跑）
 .venv/bin/python tools/run_report.py   # 真车运行记录报告（captures/runs/），改巡检前先看它
-.venv/bin/python tools/real_car_session.py --target bottle   # 一键真车测试（操作手册 docs/EXPERIMENT_OOLONG.md）
+.venv/bin/python tools/real_car_session.py --target bottle   # 一键真车测试（旧巡检；操作手册 docs/OPERATION.md）
 .venv/bin/python tools/nav_eval.py   # 导航仿真评测
 .venv/bin/python tools/find.py --stage 1   # 找人偶：唯一的指令（1 原地找 / 2 走着找 / 3 避障找，逻辑在 src/search_car/roam.py）
-./scripts/run_search.sh                     # 同一套找人偶的网页版（Find the mannequin 面板：选阶段、Start、看状态）
+./scripts/run_search.sh                     # 同一套找人偶的网页版（自动模式「找人偶」面板：选阶段、填参数、开始、看状态；界面中文，操作见 docs/OPERATION.md）
 .venv/bin/python tools/replay.py all       # 复盘：录像 + 运行记录对齐，出拼图 / 时间线 / 数字（不连车，逻辑在 src/search_car/replay.py）
 .venv/bin/python tools/export_demo.py     # 演示动画的数据：模拟器里真跑 find.py 三个阶段（docs/viewer/demo.html 播放，约 4 分钟）
 .venv/bin/python tools/offline_session.py   # 一键离线全测（方案 D，上车用；--mock --yes --quick 演练）

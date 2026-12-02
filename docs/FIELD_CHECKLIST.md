@@ -1,6 +1,6 @@
 # 现场清单：出发前 / 到现场 / 回来（一页）
 
-细节和排错见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)；这一页只管「别漏东西」。
+操作和功能见 [OPERATION.md](OPERATION.md)；这一页只管「别漏东西」。
 命令都写了完整路径，在哪个目录都能跑；一次复制一条（zsh 不认命令后面的 `#` 注释）。
 **队友在自己电脑上先看 §0**（相对路径写法、权重怎么拿）。
 
@@ -94,7 +94,7 @@
    全套顺序：环境 → 烧录固件 v3（会提示拔摄像头串口线、车轮架空；上传由你在终端输入 yes 确认）+ USB 测胶带对比度
    → 架空试巡航 → 超声波避障 ×3 → 虚拟墙 ×3 → 3×3 m 找人偶 ×5 → 旧巡检基线 ×1。
 
-随时停车：终端 Ctrl+C / 控制台 E-STOP / 最后手段关电池开关。
+随时停车：终端 Ctrl+C / 控制台「急停」 / 最后手段关电池开关。
 
 人偶停得太近或碰到：12-02 起框占满画面后只再走 2 小步（`final_steps`，原来 4 步在家里地板上撞上，D-047），第一步也按对准时的框选步长；还碰就看是哪条路——贴近后检测不到时会小步盲走（最多 6 步 × 250 ms，超声波测不到细腿时不会提前停）：在 `config/targets.json` 的 `mannequin` → `patrol` 里加 `"approach_blind_steps": <更小的数>`，重新运行 find.py（D-042）。
 
@@ -102,7 +102,7 @@
 | 内容 | 怎么打开 |
 |---|---|
 | **找人偶（唯一的指令，一步一步来）** | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/find.py" --stage 1`，跑稳了换 `--stage 2`（走着找）、`--stage 3`（避障找）；充完电第一次加 `--calibrate`。回车一轮、q 结束（标定前也会先问），每轮自动录像；跑完问真到了没有、离人偶几 cm、（stage 3）碰了几次，记进 `captures/experiments/LOG.md` |
-| 网页上按按钮找人偶 | `./scripts/run_search.sh`，自动模式 →「Find the mannequin」选 1 / 2 / 3 → Start |
+| 网页上按按钮找人偶 | `./scripts/run_search.sh`，自动模式 →「找人偶」选 1 / 2 / 3 → 开始 |
 | 四轮点动（回车转 0.5 s，q 退出，先架空） | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"` |
 | 网页控制台（实时画面 + 识别框 + 巡检） | `./scripts/run_console.sh --target mannequin-v6`，浏览器开终端里打印的地址；不连车演示加 `--mock` |
 | 项目全过程页（含演示动画） | 仓库根目录 `python3 -m http.server 8001`，开 `http://localhost:8001/docs/history/` |

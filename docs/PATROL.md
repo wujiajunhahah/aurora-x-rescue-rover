@@ -97,9 +97,9 @@ NOT_FOUND  至少扫完一整圈且所有方位都看过，或扫满 2 圈；找
 - 第一次点 Start 巡检时自动先标定（`src/search_car/calibrate.py`，图像测量在 `egomotion.py`）：
   ① 舵机在中心 ±6° 测视场角和 `pan_sign`；② 原地左右交替小转测转速和 `rotate_sign`。结果立即生效并写入 `config/patrol.json`。
   前进测车头方向（扩展焦点 → `servo_center`）默认不做：真车上两次测出 +20° 和 −26°，不可靠（D-020）；
-  舵机中心在控制台手动 **Set center**。
+  舵机中心在控制台手动点 **设为中心**。
   扫描视点按 `servo_center` 每隔 27° 重排（`viewpoints_around`）。
-- 也可以手动：Sensors → Preflight → Calibrate now，或 `../.venv/bin/python tools/calibrate_camera.py auto`。
+- 也可以手动：侧栏「传感器」→「开车前检查」→「重新标定」，或 `../.venv/bin/python tools/calibrate_camera.py auto`。
 - 检测率：`tools/calibrate_camera.py detect`（装上模糊膜，目标放在 1/2/3 m，取最低值）。
 - 模拟器验证（2026-11-23，3 次）：视场角 60.6°~61.4°（真值 62°），转速 79~81°/s（真值 78.4°/s），方向都正确。
   模拟器模式下标定结果只在内存里生效，不写配置文件。

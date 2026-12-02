@@ -3,7 +3,7 @@
 三步（每次运行控制台第一次点 Start 时自动做，约 15 秒）：
 1. 舵机：舵机转 ±6°，看画面平移多少像素 → 视场角 hfov_deg、舵机方向 pan_sign
 2. 车头方向（默认不做，run(heading=True) 才做）：前进再退回，用扩展焦点找车真正前进的方向
-   → servo_center。麦轮前进会偏航，真车上不可靠，舵机中心请在控制台手动 Set center
+   → servo_center。麦轮前进会偏航，真车上不可靠，舵机中心请在控制台手动点「设为中心」
 3. 原地转动：左右交替小转 6 下，看画面平移 → 转速 rotate_deg_per_s、转向方向 rotate_sign
 任何一步发现「指令发了画面却不变」都会报 CarNotMoving（轮子架空、没电、指令没送到），不能开始巡检。
 图像测量见 egomotion.py。对着有纹理、1~3 m 外的场景最准。
@@ -58,7 +58,7 @@ class Calibrator:
         """依次标定；某一步失败就保留原值继续下一步，车身不动或被取消则立即结束。
 
         heading（前进测车头方向）默认不做：麦轮前进时会偏航，真车上两次测出 +20° 和 -26°，
-        不可靠。舵机中心改为在控制台手动 Set center。
+        不可靠。舵机中心改为在控制台手动点「设为中心」。
         """
         rep = CalibrationReport()
         cur = {"hfov_deg": hfov, "pan_sign": pan_sign, "servo_center": center}

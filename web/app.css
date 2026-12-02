@@ -97,7 +97,7 @@ button { font:inherit; color:inherit; }
 .nudges { display:flex; gap:6px; }
 
 /* ---------- 巡检模式 ---------- */
-#autoPanel { grid-column:1 / -1; grid-row:1; width:100%; max-width:520px; background:rgba(255,255,255,.04); border:1px solid var(--line);
+#autoPanel { grid-column:1 / -1; grid-row:1; width:100%; max-width:520px; min-width:0; box-sizing:border-box; background:rgba(255,255,255,.04); border:1px solid var(--line);
   border-radius:14px; padding:10px 12px; }
 #app.auto #padLeft, #app.auto #padRight, #app.auto .nudges, #app.auto .camctl { display:none; }
 .phases { display:flex; gap:4px; margin-bottom:8px; }
@@ -182,6 +182,12 @@ small, .note { color:var(--muted); font-size:11px; }
   #controls { grid-column:2; grid-template-columns:1fr; grid-template-areas:"L" "R" "M"; justify-items:center; gap:14px; align-content:center; }
   :root { --stick:170px; }
 }
+/* 窄屏和 360 px 的侧栏都放不下覆盖环 + 找人偶面板并排：上下排 */
+@media (max-width:600px), (min-width:900px) and (min-height:600px) {
+  .auto-body { flex-direction:column; align-items:stretch; }
+  #covRing { align-self:center; width:120px; }
+}
+#top .seg button { white-space:nowrap; }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 
 /* 开车前检查 */
@@ -199,7 +205,11 @@ small, .note { color:var(--muted); font-size:11px; }
 .set.vol b { min-width:1.5em; text-align:right; }
 .roam { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .roam-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.roam-leg { display: block; margin: 8px 0; font-size: 13px; }
-.roam-leg input { width: 4em; }
+.roam-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 8px 0; font-size: 13px; }
+.roam-opts label[hidden] { display: none; }
+.roam-opts label { white-space: nowrap; }
+.roam-opts input { width: 3.8em; }
+#roamStages button { white-space: nowrap; padding: 5px 8px; }
+#roamHint { display: block; margin: 6px 0 0; }
 .roam-log { max-height: 9em; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; color: var(--text-secondary, #888); }
 button.danger { background: #d33; }
