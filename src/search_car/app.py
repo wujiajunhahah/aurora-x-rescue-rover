@@ -57,6 +57,12 @@ class ControllerActuator:
             return False
         return self.ctl.pulse(Motion.BACKWARD, ms)
 
+    def strafe(self, direction: int, ms: int) -> bool:
+        """麦轮横移 ms 毫秒；direction=+1 向右，-1 向左（靠近途中绕障碍物，D-053）。"""
+        if not self.drive:
+            return False
+        return self.ctl.pulse(Motion.STRAFE_RIGHT if direction > 0 else Motion.STRAFE_LEFT, ms)
+
     def stop(self) -> None:
         self.ctl.release()
 

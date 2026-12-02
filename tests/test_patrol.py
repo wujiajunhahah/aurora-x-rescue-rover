@@ -915,3 +915,36 @@ def test_spot_scan_moves_on_after_losing_the_target_twice():
         assert patrol.s.phase == expect, (sweeps, patrol.s.message)
         if sweeps:
             assert patrol.s.message == "Lost it 2x here, moving on"
+
+
+def _blocked(size, times):
+    """靠近中连续 times 次「前进后画面不动」（被拦住），框高 size。返回巡检和动作。"""
+    import numpy as np
+
+    from search_car.vision import view_signature
+
+    act = _Recorder()
+    act.strafe = lambda d, ms: act.moves.append(("strafe", d * ms)) or True
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    patrol._aligned(0.0, "test")
+    sig = view_signature(np.zeros((240, 320, 3), np.uint8))
+    for k in range(times):
+        if patrol.s.phase != "APPROACH":
+            break
+        patrol.last_size, patrol.target_rel = size, 5.0
+        patrol._sig_ref, patrol.s.stall_check = sig, True
+        patrol._on_approach_frame(1.0 + k, _mannequin(0.55, 0.15, size, 0.8), sig)
+    return patrol, act
+
+
+def test_blocked_far_from_the_target_sidesteps_instead_of_arriving():
+    """D-053：靠近途中被拦住、人偶的框还小（障碍物挡在中间）：麦轮往人偶那侧横移，不判到达。
+    原来一律判「停在设定距离、到达」（12-02 15:00 对着门上的阳光就是这样到达的）。"""
+    patrol, act = _blocked(0.40, 2)
+    assert ("strafe", 800) in act.moves and patrol.s.phase == "APPROACH"
+    patrol, _ = _blocked(0.90, 2)  # 框已经够大：拦住车的就是人偶，照旧到达
+    assert patrol.s.phase == "ARRIVED"
+    patrol, act = _blocked(0.40, 10)  # 绕了 2 次还过不去：算跟丢，回去扫
+    assert [m for m in act.moves if m[0] == "strafe"] == [("strafe", 800)] * 2
+    assert patrol.s.phase == "SCAN" and any("could not get around" in e for e in patrol.events)

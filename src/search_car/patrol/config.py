@@ -124,6 +124,11 @@ class PatrolConfig:
     stall_noise_k: float = 4.0
     stall_growth: float = 0.03
     stall_confirm: int = 2
+    # 靠近时被拦住、人偶的框还没到 close_size：是障碍物挡着，麦轮横移绕开（D-053）。
+    # 每次横移 detour_ms（横移比前进慢：800 ms 约 10 cm，车宽约 19 cm），
+    # 最多 approach_detours 次
+    approach_detours: int = 2
+    detour_ms: int = 800
     # ---- 脉冲 ----
     min_pulse_ms: int = 60
     max_pulse_ms: int = 800

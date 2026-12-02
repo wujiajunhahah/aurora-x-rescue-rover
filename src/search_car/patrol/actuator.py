@@ -22,6 +22,8 @@ class Actuator(Protocol):
         ...
 
     # 可选：backward(ms) 后退 ms 毫秒（返回 False = 被急停拦下）。没实现就不做「跟丢先后退」。
+    # 可选：strafe(direction, ms) 麦轮横移（+1 右 / -1 左）。
+    # 没实现就不做「靠近时绕障碍物」（D-053）。
 
     def signal(self, pattern: str) -> None:
         """板载声光：off / search / found / approach / arrived / stopped。"""

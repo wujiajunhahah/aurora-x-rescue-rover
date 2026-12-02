@@ -25,6 +25,7 @@ class _Rotation:
 @dataclass
 class _State:
     phase: str = "IDLE"
+    detours: int = 0  # 这次靠近横移绕障碍物几次了
     message: str = "Idle"
     sector: int = 0
     vp_order: list[int] = field(default_factory=list)

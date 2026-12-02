@@ -24,6 +24,7 @@ class ApproachPhase:
         self._event(msg)
         self.s.phase, self.s.approach_steps, self.s.stall, self.s.blind = "APPROACH", 0, 0, 0
         self.s.full, self.s.final_left, self._recent_e = 0, -1, []
+        self.s.detours = 0
         self._move_servo(self.cfg.servo_center)  # 靠近按画面中心 = 车头算偏差（对准时舵机可能偏）
         self._arm(self.cfg.arrive_cm)
         self.act.signal("approach")
@@ -72,6 +73,9 @@ class ApproachPhase:
                     self._event(f"No movement after forward step (diff {diff:.4f} < {thr:.4f})")
                 # 已经很近、在盲走（只拍到腿）：一次没走动就是固件闸门在设定距离停住了
                 need = 1 if self.s.blind else self.cfg.stall_confirm
+                if self.s.stall >= need and self._blocked_far_away():
+                    self._detour(now)  # 人偶还远就被拦住：前面是障碍物，横着绕开（D-053）
+                    return
                 if self.s.stall >= need:
                     msg = "Arrived: stopped at the set distance"
                     self._finish("ARRIVED", msg, signal="arrived")
@@ -122,6 +126,44 @@ class ApproachPhase:
             self._start_rotation(now, turn)
         else:
             self._forward(now)
+
+    def _blocked_far_away(self) -> bool:
+        """被固件闸门 / 东西拦住时，人偶的框还没到 close_size：
+        拦住车的不是人偶，是挡在中间的障碍物。
+
+        只对靠框高判到达的目标（arrive_box_h，细腿人偶这类超声波看不到的）：
+        人偶真到了 10 cm，框早过了 close_size。超声波看得见的目标（人、瓶子）
+        正常到达就是闸门在 40 cm 停住，那时框本来就小。
+        """
+        return (
+            bool(self.cfg.arrive_box_h)
+            and 0 < self.last_size < self.cfg.close_size
+            and not self.s.blind
+        )
+
+    def _detour(self, now: float) -> None:
+        """麦轮横移绕开障碍物：往人偶所在的一侧平移 detour_ms，再接着靠近
+        （偏了由靠近的方向修正接手）；绕 approach_detours 次还过不去就算跟丢。
+        没有横移能力的执行器（测试替身）照旧判到达。
+        """
+        strafe = getattr(self.act, "strafe", None)
+        if strafe is None:
+            self._finish("ARRIVED", "Arrived: stopped at the set distance", signal="arrived")
+            return
+        self.s.stall = 0
+        self.s.detours += 1
+        if self.s.detours > self.cfg.approach_detours:
+            self._approach_lost(now, "Blocked by an obstacle, could not get around it")
+            return
+        side = 1 if (self.target_rel or 0.0) >= 0 else -1
+        self._event(
+            f"Blocked with the target still far (box {self.last_size:.0%}): "
+            f"sidestepping {'right' if side > 0 else 'left'} "
+            f"({self.s.detours}/{self.cfg.approach_detours})"
+        )
+        self.s.message = "Obstacle in the way, sidestepping"
+        strafe(side, self.cfg.detour_ms)
+        self._wait(now, self.cfg.detour_ms / 1000 + self.cfg.body_settle_s)
 
     def _shrank_up_close(self, det: Detection) -> bool:
         """已经很近，框却突然缩到上一个框的 close_shrink 倍以下：只框到一部分或误检。
