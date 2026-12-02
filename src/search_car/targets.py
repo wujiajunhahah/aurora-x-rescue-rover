@@ -17,9 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TARGETS_FILE = ROOT / "config" / "targets.json"
 # 演示目标：find.py、就绪自检、离线全测默认找它（scripts/run_search.sh 是 shell，那里另写了一遍）。
-# 2026-12-02 起是专用人偶权重；mannequin-cv（COCO「人」类）保留作对照和兜底，
-# 见 docs/DECISIONS.md D-044
-DEMO_TARGET = "mannequin-v4"
+# 2026-12-02 起是专用人偶权重（D-044 v4 → D-048 v5）；mannequin-cv（COCO「人」类）保留作对照和兜底
+DEMO_TARGET = "mannequin-v5"
 
 
 @dataclass(frozen=True)

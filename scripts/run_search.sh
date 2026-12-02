@@ -4,4 +4,4 @@
 #   ./scripts/run_search.sh --mock          # 模拟器
 # 打开终端里打印的地址 → 自动模式 → 「Start avoid & search」。每轮自动录像、记进 captures/experiments/LOG.md。
 cd "$(dirname "$0")/.." || exit 1
-exec ./scripts/run_console.sh --target mannequin-v4 "$@"  # 和 src/search_car/targets.py 的 DEMO_TARGET 一致
+exec ./scripts/run_console.sh --target mannequin-v5 "$@"  # 和 src/search_car/targets.py 的 DEMO_TARGET 一致

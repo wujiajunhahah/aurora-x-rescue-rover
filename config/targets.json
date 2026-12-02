@@ -65,10 +65,31 @@
     "patrol": "mannequin"
   },
   "mannequin-v4": {
-    "note": "演示目标（targets.py 的 DEMO_TARGET）。振轩第三轮人偶权重（D-039）用 2026-12-02 家里三段 + 11-30 两段真车录像补训练一轮：人偶段当正样本，梯子、椅子腿、纸箱、暗处这些误报段当负样本（D-044）。输入同 mannequin-cv（固定增强、imgsz 320）。留出录像（没参与训练）：人偶 5/6 段，能被确认的误报 0 段（第三轮 11 段，mannequin-cv 人偶只认出 1/6）。权重不入库：models/mannequin-v4.pt（sha256 e478361f7ba0…），换电脑要拷；缺了就用 --target mannequin-cv。真车未测",
+    "note": "12-02 上午到 13:12 的演示目标，之后换成 mannequin-v5（D-048）。振轩第三轮人偶权重（D-039）用 2026-12-02 家里三段 + 11-30 两段真车录像补训练一轮：人偶段当正样本，梯子、椅子腿、纸箱、暗处这些误报段当负样本（D-044）。输入同 mannequin-cv（固定增强、imgsz 320）。留出录像（没参与训练）：人偶 5/6 段，能被确认的误报 0 段（第三轮 11 段，mannequin-cv 人偶只认出 1/6）。权重不入库：models/mannequin-v4.pt（sha256 e478361f7ba0…），换电脑要拷；缺了就用 --target mannequin-cv。真车未测",
     "detector": {
       "kind": "yolo",
       "weights": "mannequin-v4.pt",
+      "classes": [
+        0
+      ],
+      "label": "mannequin",
+      "imgsz": 320,
+      "conf": 0.25,
+      "device": "cpu",
+      "enhance": "search_car.enhance:mannequin_114_input",
+      "letterbox": {
+        "scale": 0.65,
+        "pad_x": 60,
+        "pad_y": 35
+      }
+    },
+    "patrol": "mannequin"
+  },
+  "mannequin-v5": {
+    "note": "演示目标（targets.py 的 DEMO_TARGET）。从第三轮权重接着练：v4 的全部数据 + 12-02 13:12 家里另一个位置（逆光窗户、白袋凳子、旁边站着人）的原地找录像，人偶段当正样本，窗户亮条 / 椅子腿 / 袋子鞋 / 暗处柜子当负样本（D-048）。没参与训练的同位置走着找：人偶段 3/3（v4 2/3），另外还认出 3 段真人偶；人的腿和拖鞋不再当成人偶。上午的三段留出录像没有退化（人偶 5/6，能被确认的误报 0）。权重不入库：models/mannequin-v5.pt（sha256 dbc176803271…）。真车未测",
+    "detector": {
+      "kind": "yolo",
+      "weights": "mannequin-v5.pt",
       "classes": [
         0
       ],
