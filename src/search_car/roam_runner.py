@@ -16,8 +16,10 @@ from .settings import load_roam_config
 
 
 class RoamRunner:
-    def __init__(self, target: str, log: bool = True):
-        self.target, self.log = target, log  # log=False：模拟器演练不记进实验总表
+    def __init__(self, target: str, mock: bool = False):
+        self.target = target
+        self.log = not mock  # 模拟器演练不记进实验总表
+        self.calibrated = not mock  # 模拟器不读真车标定（和模拟控制台一致）
         self.roam: Roam | None = None
         self.thread: threading.Thread | None = None
         self.rounds = 0
@@ -32,7 +34,7 @@ class RoamRunner:
         if self.running:
             return False
         folder = ROOT / "captures" / "sessions" / time.strftime("web_%Y%m%d_%H%M%S")
-        cfg = load_roam_config(self.target, **options)
+        cfg = load_roam_config(self.target, calibrated=self.calibrated, **options)
         self.roam = Roam(base, cfg, folder / "frames")
         self.error = ""
         self.thread = threading.Thread(target=self._run, args=(folder,), name="roam", daemon=True)

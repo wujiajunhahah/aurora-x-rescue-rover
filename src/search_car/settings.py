@@ -34,11 +34,15 @@ def load_camera_flip(path: Path = ROOT / "config" / "camera.json") -> str:
     return flip if flip in FLIPS else "none"
 
 
-def load_roam_config(target: str, **overrides):
-    """避障搜索配置：转速、扫描视点、置信度门槛取自目标的巡检配置，其余默认，再按 overrides 改。"""
+def load_roam_config(target: str, calibrated: bool = True, **overrides):
+    """避障搜索配置：转速、扫描视点、置信度门槛取自目标的巡检配置，其余默认，再按 overrides 改。
+
+    calibrated=False：模拟器。和模拟控制台一样不读真车标定（模拟器是另一辆「车」），两边转速才一致；
+    12-02 真车转速改成 240°/s 后，演示导出里路线按 240、模拟控制台按 200，确认目标时方位对不上。
+    """
     from .roam import RoamConfig
 
-    p = load_patrol_config(target)
+    p = load_patrol_config(target) if calibrated else load_patrol_config(target, None)
     base = dict(rotate_deg_per_s=p.rotate_deg_per_s, sweep_views=p.viewpoints, min_conf=p.min_conf)
     return RoamConfig(**{**base, **overrides})
 

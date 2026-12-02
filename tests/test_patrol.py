@@ -833,3 +833,17 @@ def test_real_car_viewpoints_are_angles_the_servo_can_reach(tmp_path):
     cfg = load_patrol_config("mannequin-cv", path=cal)
     assert cfg.viewpoints == (35, 72, 108, 145)
     assert all(SERVO_MIN <= v <= SERVO_MAX for v in cfg.viewpoints)
+
+
+def test_simulator_route_ignores_the_real_car_calibration():
+    """模拟器的路线和模拟控制台一样不读真车标定。
+
+    12-02 真车转速改成 240°/s 后，演示导出里路线按 240、模拟控制台按默认 200，
+    模拟车每次多转 20%，人偶看到 22 次一次都没确认。
+    """
+    from search_car.settings import load_patrol_config, load_roam_config
+
+    sim = load_roam_config("mannequin-v4", calibrated=False)
+    assert sim.rotate_deg_per_s == load_patrol_config("mannequin-v4", None).rotate_deg_per_s
+    real = load_roam_config("mannequin-v4")
+    assert real.rotate_deg_per_s == load_patrol_config("mannequin-v4").rotate_deg_per_s

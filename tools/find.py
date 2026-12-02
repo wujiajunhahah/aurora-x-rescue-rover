@@ -131,7 +131,13 @@ def one_round(a: argparse.Namespace, base: str, d: Path) -> str:
     """跑一轮、记一行实验总表；返回这一轮的结果。"""
     api(base, "/api/reset", {})  # 上一轮急停过：人已确认安全才走到这里
     cfg = load_roam_config(
-        a.target, stage=a.stage, leg_m=a.leg, area_m=a.area, seconds=a.seconds, wall=a.wall
+        a.target,
+        calibrated=not a.mock,
+        stage=a.stage,
+        leg_m=a.leg,
+        area_m=a.area,
+        seconds=a.seconds,
+        wall=a.wall,
     )
     roam = Roam(base, cfg, d / "frames", on_event=lambda line: print(f"    {line}", flush=True))
     try:

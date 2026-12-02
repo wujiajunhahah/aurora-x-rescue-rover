@@ -128,6 +128,7 @@ def cruise_run(s: Session, d: Path, seconds: float, seek: bool) -> dict:
     extra = {"leg_m": getattr(s.args, "leg", 0) or 1.0} if seek else {"sweep_views": ()}
     cfg = load_roam_config(
         TARGET,
+        calibrated=not s.args.mock,
         stage=3 if seek else 0,
         seconds=seconds,
         speed=CRUISE_SPEED,

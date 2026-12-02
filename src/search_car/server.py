@@ -304,7 +304,7 @@ def main() -> None:
         log_runs=True if args.log else None,
     )
     Handler.app = app
-    Handler.roam = RoamRunner(args.target, log=not args.mock)
+    Handler.roam = RoamRunner(args.target, mock=args.mock)
     app.start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True

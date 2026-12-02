@@ -22,6 +22,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from search_car.settings import load_patrol_config  # noqa: E402
+from search_car.targets import DEMO_TARGET  # noqa: E402
+
 OUT = ROOT / "docs" / "viewer" / "data"
 # 场景：模拟器坐标（米），车从 (0, 0) 出发、车头朝 -z；x 向右。RANGE = 装膜后认得出的距离
 SCENARIOS = {
@@ -57,8 +61,8 @@ EVENT = re.compile(r"^\s*([\d.]+)s (.*)$")
 
 def start(key: str, trace: Path) -> tuple[subprocess.Popen, float]:
     sc = SCENARIOS[key]
-    rate = json.loads((ROOT / "config" / "patrol.json").read_text())["rotate_deg_per_s"]
-    # 模拟车按真车标定的转速转：find.py 按这个转速算脉冲，转角才对得上
+    # 模拟车按模拟控制台以为的转速转（模拟器不读真车标定，find.py --mock 也一样），转角才对得上
+    rate = load_patrol_config(DEMO_TARGET, None).rotate_deg_per_s
     env = {
         **os.environ,
         "SEARCH_CAR_MOCK_TRACE": str(trace),
