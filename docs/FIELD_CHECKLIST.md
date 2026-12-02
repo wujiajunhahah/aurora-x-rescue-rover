@@ -2,6 +2,42 @@
 
 细节和排错见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)；这一页只管「别漏东西」。
 命令都写了完整路径，在哪个目录都能跑；一次复制一条（zsh 不认命令后面的 `#` 注释）。
+**队友在自己电脑上先看 §0**（相对路径写法、权重怎么拿）。
+
+## 0. 队友第一次上手（在自己电脑上，命令都在仓库根目录跑）
+下面 §1~§4 的命令写的是吴嘉俊电脑上的完整路径；在你的电脑上，进仓库根目录后用这一节的相对路径写法。
+1. 拿代码（分支 `feat/patrol-console`）：
+   ```bash
+   git fetch origin && git checkout feat/patrol-console && git pull
+   ```
+2. 装环境（在仓库里建 `.venv`，装依赖；可重复运行）：
+   ```bash
+   ./scripts/setup.sh
+   ```
+3. **拿演示权重**：`models/mannequin-v6.pt` 不入库（新权重都不入库），向吴嘉俊要这个文件，放进仓库的 `models/`。
+   没有它也能跑，但只能用对照目标：所有 `find.py` 命令后面加 `--target mannequin-cv`（识别差很多，12-02 家里认不出人偶）。
+4. 出发前离线自检（断网沙盒里查依赖、模型、控制台、三个阶段演练、固件编译，约 4 min）：
+   ```bash
+   .venv/bin/python tools/ready_check.py
+   ```
+5. 到现场：关掉常用 WiFi 的「自动加入」，连 `Yahboom_ESP32_WIFI`，然后：
+   ```bash
+   .venv/bin/python tools/ready_check.py --car
+   ```
+   ```bash
+   ./scripts/field_run.sh find.py --stage 1
+   ```
+   ```bash
+   ./scripts/field_run.sh find.py --stage 3
+   ```
+   `--stage 1` 原地找；**`--stage 3` 就是「一个指令同时避障、识别、巡航扫描」**：固件避障巡航一直走，摄像头同时左右扫、一直识别，
+   认出就停下对准、靠近、到达，靠近途中被障碍物挡住会横移绕开（D-052、D-053）。每轮自动录像、记运行记录、记实验总表一行。
+6. 跑完复盘（不连车）：
+   ```bash
+   .venv/bin/python tools/replay.py all
+   ```
+   结果在 `captures/replays/<录像名>/`（`keys.jpg` 关键画面、`summary.md` 数字）；实验总表 `captures/experiments/LOG.md`。
+   `captures/` 不入库，结果要发给大家就截图或打包。
 
 ## 1. 出发前（有网时，约 7 分钟）
 ```bash
@@ -37,7 +73,7 @@
    ```bash
    "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 2
    ```
-   摆上障碍物（纸箱），换避障找：
+   摆上障碍物（纸箱），换避障找（**一个指令同时避障 + 识别 + 巡航扫描**：固件避障巡航一直走、摄像头一直扫着认，认出就停下靠近；靠近途中被挡住会横移绕开，D-052 / D-053）：
    ```bash
    "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 3
    ```

@@ -7,7 +7,8 @@
 # 记录：captures/field/<时间>/  terminal.txt（终端全部输出） net.txt（每秒：FlClash、WiFi IP、路由、控制台）
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PY="$ROOT/../.venv/bin/python"
+# Python：先用仓库里的 .venv（scripts/setup.sh 装在这里），没有再用上一层的（吴嘉俊电脑上的放法）
+PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY="$ROOT/../.venv/bin/python"
 TOOL="${1:-demo.py}"; shift 2>/dev/null || true
 OUT="$ROOT/captures/field/$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"

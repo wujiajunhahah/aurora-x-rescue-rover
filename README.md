@@ -23,7 +23,7 @@
 | 团队分工与协作 | [TEAM](docs/TEAM.md) · [WORKFLOW](docs/WORKFLOW.md) |
 | 官方接线、课程、APP、示例、原始方案 | [厂商资料](docs/VENDOR_RESOURCES.md) · [早期共识](docs/项目共识.md) |
 | AI 代理继续工作 | [AGENTS.md](AGENTS.md) |
-| 上车测试 | **[`docs/EXPERIMENT_OOLONG.md`](docs/EXPERIMENT_OOLONG.md)（操作手册：找瓶子 / 人偶；找人偶就一条命令 `tools/find.py`）** · 一页现场清单 [`FIELD_CHECKLIST.md`](docs/FIELD_CHECKLIST.md) · 跑完复盘 `tools/replay.py all` |
+| 上车测试 | **[`docs/EXPERIMENT_OOLONG.md`](docs/EXPERIMENT_OOLONG.md)（操作手册：找瓶子 / 人偶；找人偶就一条命令 `tools/find.py`）** · 一页现场清单 [`FIELD_CHECKLIST.md`](docs/FIELD_CHECKLIST.md)（**队友第一次上手看它的 §0**；避障 + 识别 + 巡航一个指令：`./scripts/field_run.sh find.py --stage 3`） · 跑完复盘 `tools/replay.py all` |
 | 做导航（有障碍物） | [`docs/NAVIGATION_PLAN.md`](docs/NAVIGATION_PLAN.md)、`src/search_car/nav/` |
 
 ## 已有成果与当前边界
