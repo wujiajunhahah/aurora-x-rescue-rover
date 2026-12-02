@@ -52,7 +52,7 @@ cd low-visibility-search-car
 先运行模拟控制台，熟悉画面和按钮。访问终端打印的地址。
 
 ```bash
-./scripts/run_console.sh --mock --target mannequin-v4
+./scripts/run_console.sh --mock --target mannequin-v5
 ```
 
 只观察真实摄像头的双画面对照时，电脑连接小车热点（FlClash 开着没关系，先关掉常用 WiFi 的自动加入），摆正镜头后运行。Q或Esc退出。

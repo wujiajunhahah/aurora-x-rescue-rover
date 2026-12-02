@@ -17,7 +17,7 @@
 - [ ] 胶带：**白色和黑色各一卷**（虚拟墙要和地面反差大，到现场按地面颜色选；脚本会测对比度）
 - [ ] 卷尺（贴 3×3 m 框、量距离）、剪刀、一个纸箱（避障测试当障碍物）
 - [ ] 电脑充电器
-- [ ] 演示权重 `models/mannequin-v4.pt` 在这台电脑上（不入库；换电脑从训练它的电脑拷，`ready_check` 会查）
+- [ ] 演示权重 `models/mannequin-v5.pt` 在这台电脑上（不入库；换电脑从训练它的电脑拷，`ready_check` 会查）
 
 ## 2. 到现场
 1. FlClash 开着没关系；**关掉常用 WiFi 的「自动加入」**（小车热点没外网，macOS 会自动跳回常用 WiFi，那时流量才会被代理接走）。
@@ -27,7 +27,7 @@
    "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/ready_check.py" --car
    ```
    查：发往小车的流量不走代理 TUN、视频流真有画面、控制通道能握手、USB 串口。
-4. 场地清一下：**梯子、白色弯管腿的椅子**这类像人腿的细长东西先挪开（12-02 家里：会被认成人偶，D-044）。
+4. 场地清一下：**梯子、白色弯管腿的椅子**这类像人腿的细长东西先挪开（12-02 家里：会被认成人偶，D-044）；**人站到车后面、镜头扫不到的地方**——人的腿和拖鞋也像人偶（12-02 13:16，D-048）。
 5. 找人偶，按顺序（`field_run.sh` 包一层：每秒记网络状态，出问题能还原；回车一轮、q 结束；Ctrl+C 停车，控制台跟着退出，这一轮照样问、照样记进实验总表，接着跑就重新运行）：
    充完电第一次，先标定转速再原地找（标定时**车头对着东西多的方向**：对着白墙、家具特写或装着膜都可能标不出，标不出会说沿用的是什么值）：
    ```bash
@@ -59,7 +59,7 @@
 | **找人偶（唯一的指令，一步一步来）** | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/find.py" --stage 1`，跑稳了换 `--stage 2`（走着找）、`--stage 3`（避障找）；充完电第一次加 `--calibrate`。回车一轮、q 结束（标定前也会先问），每轮自动录像；跑完问真到了没有、离人偶几 cm、（stage 3）碰了几次，记进 `captures/experiments/LOG.md` |
 | 网页上按按钮找人偶 | `./scripts/run_search.sh`，自动模式 →「Find the mannequin」选 1 / 2 / 3 → Start |
 | 四轮点动（回车转 0.5 s，q 退出，先架空） | `"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"` |
-| 网页控制台（实时画面 + 识别框 + 巡检） | `./scripts/run_console.sh --target mannequin-v4`，浏览器开终端里打印的地址；不连车演示加 `--mock` |
+| 网页控制台（实时画面 + 识别框 + 巡检） | `./scripts/run_console.sh --target mannequin-v5`，浏览器开终端里打印的地址；不连车演示加 `--mock` |
 | 项目全过程页（含演示动画） | 仓库根目录 `python3 -m http.server 8001`，开 `http://localhost:8001/docs/history/` |
 | 3D 回放平台（11-29 方案 A~D 避障巡航对比） | 同一个服务，开 `http://localhost:8001/tools/viz3d/` |
 | 演示动画（回放 find.py 三个阶段在模拟器里的真实运行）/ 3D 零件 | 同一个服务，开 `http://localhost:8001/docs/viewer/demo.html`（加 `?scene=s2` 直接看走着找）、`/docs/viewer/`；线上 https://search-car-demo.vercel.app/demo.html |

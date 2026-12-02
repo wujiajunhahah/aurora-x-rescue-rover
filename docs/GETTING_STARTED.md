@@ -64,14 +64,14 @@ py -3 -m venv .venv
 Mac/Linux运行下列命令后，打开终端打印的网址。
 
 ```bash
-./scripts/run_console.sh --mock --target mannequin-v4
+./scripts/run_console.sh --mock --target mannequin-v5
 ```
 
 Windows等价入口如下。
 
 ```powershell
 $env:PYTHONPATH = "src"
-.venv\Scripts\python.exe -m search_car.server --mock --target mannequin-v4
+.venv\Scripts\python.exe -m search_car.server --mock --target mannequin-v5
 ```
 
 模拟模式用于熟悉操作和状态变化，其画面、距离与成功率属于模拟条件。实际测试依据来自全过程中的真车运行记录。
@@ -88,7 +88,7 @@ $env:PYTHONPATH = "src"
 
 ### 整车巡检
 
-先看 [APP.md](APP.md) 的最快上手和 [PATROL.md](PATROL.md)。`--target mannequin-v4`（默认）是贴膜人偶：固定增强 + 专用人偶权重，权重 `models/mannequin-v4.pt` 不入库，换电脑要拷；`--target mannequin-cv`是同一套增强配 COCO「人」类，留作对照；`--target mannequin`为原画人偶，瓶子相关试验见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)。运行涉及运动前核对固件、安全状态与场地，新的运动代码首次架空车轮测试。固件v2含保护逻辑，其各项独立实车验收见项目状态。
+先看 [APP.md](APP.md) 的最快上手和 [PATROL.md](PATROL.md)。`--target mannequin-v5`（默认）是贴膜人偶：固定增强 + 专用人偶权重，权重 `models/mannequin-v5.pt` 不入库，换电脑要拷；`--target mannequin-cv`是同一套增强配 COCO「人」类，留作对照；`--target mannequin`为原画人偶，瓶子相关试验见 [EXPERIMENT_OOLONG.md](EXPERIMENT_OOLONG.md)。运行涉及运动前核对固件、安全状态与场地，新的运动代码首次架空车轮测试。固件v2含保护逻辑，其各项独立实车验收见项目状态。
 
 ## 后续视觉工作怎样接续
 
