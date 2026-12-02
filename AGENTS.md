@@ -40,7 +40,9 @@
 - 巡检设计与参数：`docs/PATROL.md`；改巡检逻辑后必须跑 `pytest tests/test_patrol.py`（仿真成功率断言）
 - 找人偶的编排在 `src/search_car/roam.py`（只经控制台 HTTP，不碰巡检内部，D-040）；改它后跑 `pytest tests/test_roam.py` 和 `tools/find.py --mock --yes --stage 1/2/3`
 - 有障碍物场地的导航：`docs/NAVIGATION_PLAN.md`、`src/search_car/nav/`；改导航后跑 `pytest tests/test_nav.py` 和 `tools/nav_eval.py`（20 个随机办公室，对比成功率、用时、碰撞）
-- 换目标 / 模型 / 增强只改 `config/targets.json`（接口见 `docs/VISION_INTERFACE.md` §5），不要在巡检里写死目标
+- 换目标 / 模型 / 增强只改 `config/targets.json`（接口见 `docs/VISION_INTERFACE.md` §5），不要在巡检里写死目标；默认找什么只看 `src/search_car/targets.py` 的 `DEMO_TARGET`（现在 `mannequin-v4`，D-044）
+- 演示权重 `models/mannequin-v4.pt` 不入库（新权重都不入库）：换电脑要拷，缺了 find.py / ready_check 会直接说；`mannequin-cv`（COCO「人」类）12-02 在家里认不出人偶、却把梯子认成人，只留作对照
+- 舵机限位 35°~145°（`link.py`）：扫描视点只能在这个范围里，`patrol/config.py` 的 `scan_window` 会把窗口挪进来（D-045）
 - 声光提示：`docs/SIGNALS.md`；「到达」只能在真正到达时触发（D-007、D-012），改动时别破坏这个约束
 
 ## 5. 常用命令

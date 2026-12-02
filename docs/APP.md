@@ -37,7 +37,7 @@
 ```bash
 ./scripts/run_search.sh
 ```
-（= `run_console.sh --target mannequin-cv`；不连车加 `--mock`。）和 `tools/find.py` 是同一套逻辑（`src/search_car/roam.py`），网页只是换成按钮：
+（= `run_console.sh --target mannequin-v4`；不连车加 `--mock`。）和 `tools/find.py` 是同一套逻辑（`src/search_car/roam.py`），网页只是换成按钮：
 - 选阶段：**1 · In place**（原地扫全）/ **2 · While moving**（扫完一整圈走一段，边走边扫）/ **3 · Avoid + search**（走的那段换固件避障巡航）。
 - **Move … m first leg**：阶段 2 / 3 扩展方形的第一段（默认 0.75 m）。
 - Start / Stop；急停中、检测器没就绪时拒绝开始。
