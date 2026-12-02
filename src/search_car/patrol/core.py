@@ -80,9 +80,14 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
                 self._finish("ABORTED", reason, signal="off" if by_user else "stopped")
 
     def release_arrival(self) -> None:
-        """到达后人工接管时调用：关闭闸门，解除固件对前进的锁定。"""
+        """关闭闸门，解除固件对前进的锁定（到达后人工接管、开巡航、控制台启动时）。
+
+        不看 self.armed，总是发 $A0#：锁定在固件里、跨控制台留着，
+        这个控制台未必知道（12-02 17:36）。
+        """
         with self._lock:
-            self._arm(0)
+            self.act.arm_arrival(0)
+            self.armed = False
 
     @property
     def active(self) -> bool:

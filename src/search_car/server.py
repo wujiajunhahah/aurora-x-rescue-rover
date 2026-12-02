@@ -140,7 +140,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"ok": False, "error": "stop the patrol first"}, 409)
                 if "wall" in body:
                     ctl.command(encode_wall(int(body["wall"])))
-                return self._json({"ok": ctl.cruise(int(body.get("speed", 75)))})
+                return self._json({"ok": self.app.cruise(int(body.get("speed", 75)))})
             if action == "avoid":
                 ctl.command(encode_avoid_now())
                 return self._json({"ok": True})

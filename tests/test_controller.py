@@ -313,3 +313,56 @@ def test_cruise_sends_heartbeat_and_any_motion_or_release_ends_it(rig):
     ctl.cruise(75)
     ctl.estop()
     assert ctl.cruise_speed == 0 and not ctl.cruise(75)  # 急停锁存时不能开巡航
+
+
+def _drives_forward(app, cruise) -> bool:
+    """边发巡航心跳边看模拟车：有没有真的往前走（motion 1）。"""
+    import time
+
+    from search_car.protocol import Motion
+
+    seen = set()
+    for _ in range(12):
+        cruise()
+        time.sleep(0.1)
+        seen.add(app.world.motion)
+    app.ctl.release()
+    return Motion.FORWARD in seen
+
+
+def test_cruise_drives_even_if_an_earlier_arrival_left_the_firmware_locked():
+    """真车 12-02 17:36：前一分钟旧巡检到达，固件留着到达锁定（只有 $A0# 才解）；
+    接着的避障巡航每次想前进都被改成停车，避障测试 1/3。开巡航前要先解锁。"""
+    pytest.importorskip("cv2")
+    from search_car.server import App
+
+    app = App("192.168.4.1", mock=True, detector="none")
+    app.start()
+    try:
+        app.world.arrive_cm, app.world.arrived = 10, True  # 同一个控制台里上一轮到达
+        app.patrol.armed = True
+        assert _drives_forward(app, lambda: app.cruise(75))
+        app.world.arrive_cm, app.world.arrived = 10, True  # 别的控制台留下的：这个控制台不知道
+        app.patrol.armed = False
+        assert _drives_forward(app, lambda: app.cruise(75))
+    finally:
+        app.close()
+
+
+def test_console_start_clears_an_arrival_lock_left_in_the_firmware():
+    """固件的到达锁定跨控制台留着：新控制台一启动就解锁，手动前进 / 走着找才走得动。"""
+    pytest.importorskip("cv2")
+    import time
+
+    from search_car.server import App
+
+    app = App("192.168.4.1", mock=True, detector="none")
+    app.world.arrive_cm, app.world.arrived = 10, True
+    app.start()
+    try:
+        deadline = time.monotonic() + 2
+        while app.world.arrived and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not app.world.arrived and app.world.arrive_cm == 0
+    finally:
+        app.close()

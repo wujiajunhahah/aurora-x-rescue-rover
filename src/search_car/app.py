@@ -155,6 +155,7 @@ class App:
         self.reader.start()
         self.ctl.set_servo(self.patrol_cfg.servo_center)  # 开机先把摄像头摆正
         self.ctl.start()
+        self.patrol.release_arrival()  # 上一个控制台到达后留下的锁定：不解开，前进 / 巡航都走不动
         if self.worker:
             self.worker.start()
         threading.Thread(target=self._patrol_loop, name="patrol", daemon=True).start()
@@ -337,6 +338,12 @@ class App:
             self.calib.update(state="never", blocked=True)  # 放下车轮再点 Start 会重新标定
         else:
             self.patrol.start(time.monotonic())
+
+    def cruise(self, speed: int) -> bool:
+        """开固件避障巡航。先解到达锁定：上一轮到达后，固件把前进改成停车，
+        巡航会原地不动（12-02 17:36）。"""
+        self.patrol.release_arrival()
+        return self.ctl.cruise(speed)
 
     def manual_override(self) -> None:
         """人工接管：巡检中 → 中止巡检；到达后 → 解除固件对前进的锁定。"""

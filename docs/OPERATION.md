@@ -129,6 +129,7 @@ cd models && shasum -a 256 -c SHA256SUMS && cd ..
 ## 7. 出问题先查这里
 | 现象 | 处理 |
 |---|---|
+| 开避障找车不往前走、只原地后退转向 | 12-02 修了（上一轮到达后的锁定没解，D-054）；还这样就重开控制台，再不行告诉吴嘉俊 |
 | 等画面 30 s 后失败 | 上次的控制台没退：`pgrep -fl search_car.server`，有就 `kill -INT <PID>`（会先停车） |
 | 报 `发往小车的流量走 utun…` | 电脑离开了小车热点：关常用 WiFi 的「自动加入」，连回 `Yahboom_ESP32_WIFI` |
 | 缺 `models/mannequin-v6.pt` | 按 §1 下载，或加 `--target mannequin-cv` |
