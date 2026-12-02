@@ -11,7 +11,7 @@
   const HINT = {
     1: '车不挪窝：摄像头扫 4 个角度、车身每次转 90°，看到 → 对准 → 靠近 → 停。人偶放在车周围 1~2 m。',
     2: '一个地方扫满一圈，没有就走下一段（边走边扫），扩展方形绕着起点。空地用。',
-    3: '固件避障巡航一直走，摄像头一直扫一直认；认出就停下确认、对准、靠近；靠近时被挡住会横移绕开。有障碍物的场地用。',
+    3: '固件避障巡航一直走，摄像头一直扫一直认；认出就停下确认、对准、靠近；靠近时被挡住会横移绕开。有障碍物的场地用，四周用墙或纸箱围住。',
   };
   let running = false, stage = 1;
   const stageButtons = document.querySelectorAll('#roamStages button');
@@ -33,7 +33,6 @@
     const body = running ? { action: 'stop' } : {
       action: 'start', stage, seconds: num('#roamSeconds', 300),
       ...(stage > 1 ? { leg_m: num('#roamLeg', 0.75), area_m: num('#roamArea', 3) } : {}),
-      ...(stage === 3 ? { wall: Math.max(0, Math.round(+$('#roamWall').value || 0)) } : {}),
     };
     const r = await post('/api/roam', body);
     if (r && r.ok === false) $('#roamLog').textContent = '没开始：' + window.zhError(r.error || '已经在跑');

@@ -53,7 +53,7 @@ def parse_args() -> argparse.Namespace:
         "--area", type=float, default=3.0, help="stage 2/3：搜索范围边长（米，以起点为中心）"
     )
     ap.add_argument("--seconds", type=float, default=300, help="一轮最多多久")
-    ap.add_argument("--wall", type=int, default=0, help="stage 3 虚拟墙灵敏度（贴了胶带再开）")
+    ap.add_argument("--wall", type=int, default=0, help="stage 3 胶带虚拟墙灵敏度（默认 0 = 关；场地用真墙围住就不用）")
     ap.add_argument("--rounds", type=int, default=0, help="跑几轮就结束（0 = 一直到按 q）")
     ap.add_argument(
         "--calibrate", action="store_true", help="开始前重新标定转速（车会原地小转几下）"
