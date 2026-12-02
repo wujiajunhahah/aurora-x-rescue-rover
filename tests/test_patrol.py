@@ -847,3 +847,41 @@ def test_simulator_route_ignores_the_real_car_calibration():
     assert sim.rotate_deg_per_s == load_patrol_config("mannequin-v4", None).rotate_deg_per_s
     real = load_roam_config("mannequin-v4")
     assert real.rotate_deg_per_s == load_patrol_config("mannequin-v4").rotate_deg_per_s
+
+
+def _handover(h):
+    """对准完交给靠近：对准时最后一帧框高 h。返回巡检、动作记录、此刻。"""
+    act = _Recorder()
+    patrol = Patrol(act, _mannequin_cfg())
+    patrol.start(0.0)
+    patrol.last_det = _mannequin(0.5, 0.4, h, 0.8)
+    patrol._aligned(0.0, "test")
+    return patrol, act
+
+
+def test_first_approach_step_follows_the_box_seen_while_aligning():
+    """真车 12-02 11:38 第 1 轮：对准时框高 0.88（已过 close_size），
+    第一步却按 last_size = 0 迈了 600 ms，一步冲到占满画面，再走最后几小步撞上人偶。
+    """
+    patrol, act = _handover(0.88)
+    near = patrol.cfg.approach_ms[-1]
+    assert [ms for kind, ms in act.moves if kind == "forward"] == [near]
+
+
+def test_target_that_already_fills_the_frame_goes_straight_to_the_last_steps():
+    """真车 12-02 11:38 第 2 轮：对准时框高 0.98~0.99，第一步 600 ms 冲过人偶、跟丢，扫了 40 s。"""
+    patrol, act = _handover(0.98)
+    t = 0.0
+    for _ in range(4):  # 最后几小步不看框
+        if patrol.s.phase != "APPROACH":
+            break
+        t = _approach_until_fresh(patrol, t)
+        _feed(patrol, t, None)
+    assert patrol.s.phase == "ARRIVED", patrol.events[-3:]
+    steps = [ms for kind, ms in act.moves if kind == "forward"]
+    assert steps == [patrol.cfg.approach_ms[-1]] * patrol.cfg.final_steps
+
+
+def test_mannequin_takes_two_last_steps():
+    """12-02 家里地板上最后 4 小步撞上人偶（第 3 步时腿已贴在画面边上），改回 2 步（D-047）。"""
+    assert _mannequin_cfg().final_steps == 2

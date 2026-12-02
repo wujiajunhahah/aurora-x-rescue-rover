@@ -27,11 +27,25 @@ class ApproachPhase:
         self._move_servo(self.cfg.servo_center)  # 靠近按画面中心 = 车头算偏差（对准时舵机可能偏）
         self._arm(self.cfg.arrive_cm)
         self.act.signal("approach")
-        self._forward(now)
+        # 靠框高判到达的目标（细腿人偶：超声波看不到，大步冲上去没有闸门兜底）：第一步按对准时
+        # 最后一帧的框选步长。原来按 last_size（这时还是 0），第一步总是 600 ms 大步——12-02 真车
+        # 框高 0.88 时一步冲到占满画面再撞上人偶，0.98 时一步冲过去跟丢。超声波看得见的目标照旧：
+        # 闸门会停住大步（仿真 150 次都靠闸门停车）。只用来选步长、不写进 last_size：
+        # last_size 还管「靠近时看不见了算太近还是跟丢」，要靠近时亲眼见过才算
+        det, size = self.last_det, None
+        if det is not None and self.cfg.arrive_box_h:
+            if det.h >= self.cfg.arrive_box_h:
+                # 对准时就已经占满画面（对准要连着看到好几帧）：车就在跟前，直接走最后几小步
+                self._event(f"Target fills {det.h:.0%} of the frame")
+                self.s.final_left = self.cfg.final_steps
+                self._final_step(now)
+                return
+            size = self._size(det)
+        self._forward(now, size)
 
-    def _forward(self, now: float) -> None:
+    def _forward(self, now: float, size: float | None = None) -> None:
         far, mid, near = self.cfg.approach_ms
-        size, close = self.last_size, self.cfg.close_size
+        size, close = self.last_size if size is None else size, self.cfg.close_size
         ms = far if size < self.cfg.far_size else mid if size < close else near
         self.s.approach_steps += 1
         self.s.message = f"Approaching, step {self.s.approach_steps} ({ms} ms)"
@@ -128,7 +142,7 @@ class ApproachPhase:
             self._finish("ARRIVED", "Arrived: target fills the frame", "arrived")
             return
         self.s.final_left -= 1
-        self._forward(now)
+        self._forward(now, max(self.last_size, self.cfg.close_size))  # 最后几步永远走小步
         self.s.message = f"Almost there, {self.s.final_left + 1} short step(s) to go"
 
     def _approach_lost(self, now: float, why: str) -> None:
