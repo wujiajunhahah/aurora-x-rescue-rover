@@ -65,6 +65,10 @@ class MotionController:
 
     STOP_REPEATS = 3
     CONFIG_EVERY_S = 5.0
+    # 舵机指令没送到就下一轮重发同一个角度（重发没有副作用），最多 2 次；
+    # 运动脉冲不重发（可能其实送到了，只是关连接时报错）。
+    # 2026-12-02 真车：一条 $B090# 没送到，舵机停在 127°，巡检却把 90° 那个方向记成看过了
+    SERVO_RETRIES = 2
 
     def __init__(
         self,
@@ -94,6 +98,7 @@ class MotionController:
         self.estopped = False
         self.servo_angle = SERVO_CENTER
         self._servo_sent: int | None = SERVO_CENTER  # 固件开机默认回到 90 度
+        self._servo_fails = 0  # 当前这个角度连续没送到几次
         self.cruise_speed = 0  # 固件 v3 避障巡航（>0 = 巡航中，每 keepalive 发一次心跳）
         self._last_cruise = -1e9
         self.last_cmd = ""
@@ -224,6 +229,13 @@ class MotionController:
                 ok = self._send(text)
             if kind == "config":
                 config_ok.append(ok)
+            elif kind == "servo":
+                with self._lock:
+                    if ok or self._servo_fails >= self.SERVO_RETRIES:
+                        self._servo_fails = 0
+                    else:
+                        self._servo_fails += 1
+                        self._servo_sent = None  # 下一轮重发
             elif kind == "pulse":
                 with self._lock:  # 从实际发出时刻重新计时（发送可能排队、走 WiFi 要 100+ ms）
                     if self._pulse_seq == seq and self._pulse:

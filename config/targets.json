@@ -64,6 +64,27 @@
     },
     "patrol": "mannequin"
   },
+  "mannequin-v4": {
+    "note": "演示目标（targets.py 的 DEMO_TARGET）。振轩第三轮人偶权重（D-039）用 2026-12-02 家里三段 + 11-30 两段真车录像补训练一轮：人偶段当正样本，梯子、椅子腿、纸箱、暗处这些误报段当负样本（D-044）。输入同 mannequin-cv（固定增强、imgsz 320）。留出录像（没参与训练）：人偶 5/6 段，能被确认的误报 0 段（第三轮 11 段，mannequin-cv 人偶只认出 1/6）。权重不入库：models/mannequin-v4.pt（sha256 e478361f7ba0…），换电脑要拷；缺了就用 --target mannequin-cv。真车未测",
+    "detector": {
+      "kind": "yolo",
+      "weights": "mannequin-v4.pt",
+      "classes": [
+        0
+      ],
+      "label": "mannequin",
+      "imgsz": 320,
+      "conf": 0.25,
+      "device": "cpu",
+      "enhance": "search_car.enhance:mannequin_114_input",
+      "letterbox": {
+        "scale": 0.65,
+        "pad_x": 60,
+        "pad_y": 35
+      }
+    },
+    "patrol": "mannequin"
+  },
   "bottle": {
     "note": "COCO 预训练 bottle 类。细长，超声波可能测不到：按框高判断远近，框高占画面 85% 视觉到达（约 25~30 cm）。2026-11-26 真车 3/3 到达",
     "detector": {

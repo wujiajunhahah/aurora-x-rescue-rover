@@ -16,6 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGETS_FILE = ROOT / "config" / "targets.json"
+# 演示目标：find.py、就绪自检、离线全测默认找它（scripts/run_search.sh 是 shell，那里另写了一遍）。
+# 2026-12-02 起是专用人偶权重；mannequin-cv（COCO「人」类）保留作对照和兜底，
+# 见 docs/DECISIONS.md D-044
+DEMO_TARGET = "mannequin-v4"
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,11 @@ def load_targets(path: Path = TARGETS_FILE) -> dict[str, Target]:
         patrol = {k: tuple(v) if isinstance(v, list) else v for k, v in patrol.items()}
         out[name] = Target(name, dict(spec["detector"]), patrol, spec.get("note", ""))
     return out
+
+
+def weights_path(t: Target) -> Path:
+    """目标用的权重文件（models/ 下；新训练的权重不入库，换电脑要另拷）。"""
+    return ROOT / "models" / t.detector.get("weights", "yolo26n.pt")
 
 
 def get_target(name: str, path: Path = TARGETS_FILE) -> Target:

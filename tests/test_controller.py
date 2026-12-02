@@ -106,6 +106,25 @@ def test_servo_is_clamped_and_sent_on_change_only(rig):
     assert link.sent[-1] == "$B090#"
 
 
+def test_servo_command_that_did_not_arrive_is_resent_at_most_twice(rig):
+    """真车 12-02：$B090# 没送到，舵机停在 127°，巡检把 90° 那个方向记成看过了。"""
+    ctl, link, _ = rig
+    fails = iter([False, True])
+    link.send = lambda text: link.sent.append(text) or (next(fails) if text == "$B090#" else True)
+    ctl.set_servo(127)
+    ctl.step()
+    ctl.set_servo(90)
+    ctl.step()  # 没送到
+    ctl.step()  # 重发，送到了
+    ctl.step()
+    assert link.sent.count("$B090#") == 2
+    link.send = lambda text: link.sent.append(text) or text != "$B054#"  # 一直送不到
+    ctl.set_servo(54)
+    for _ in range(6):
+        ctl.step()
+    assert link.sent.count("$B054#") == 3  # 第一次 + 重发 2 次，不会一直占着发送通道
+
+
 def test_hold_keepalive_resends_for_firmware_watchdog(rig):
     ctl, link, clock = rig
     for _ in range(6):  # 客户端心跳每 0.15 s 一次，持续 0.9 s

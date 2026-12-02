@@ -787,7 +787,7 @@ def test_box_that_shrinks_a_little_up_close_is_still_used():
 
 def test_align_keeps_the_camera_on_a_side_target():
     """侧面 -55° 发现目标：对准时摄像头继续指着它（旧做法舵机回正，目标出画面跟丢）。"""
-    cfg = PatrolConfig(drive=True, viewpoints=(17, 54, 90, 127), servo_center=72)
+    cfg = PatrolConfig(drive=True, viewpoints=(35, 72, 108, 145), servo_center=72)
     patrol = Patrol(_Recorder(), cfg)
     patrol.start(0.0)
     patrol._dir_known = True
@@ -799,7 +799,7 @@ def test_align_keeps_the_camera_on_a_side_target():
 
 def test_out_of_view_target_turns_the_camera_before_the_body():
     """预计目标在画面外、舵机够得着：先转摄像头去看，不转车身（最小一个脉冲可能就有 30° 多）。"""
-    cfg = PatrolConfig(drive=True, viewpoints=(17, 54, 90, 127), servo_center=72)
+    cfg = PatrolConfig(drive=True, viewpoints=(35, 72, 108, 145), servo_center=72)
     act = _Recorder()
     patrol = Patrol(act, cfg)
     patrol.start(0.0)
@@ -812,3 +812,24 @@ def test_out_of_view_target_turns_the_camera_before_the_body():
     patrol._on_align_frame(1.0, None, None)
     assert patrol.s.servo == patrol._servo_for(-40.0)
     assert len(act.moves) == moves, "不该转车身"
+
+
+def test_scan_window_shifts_into_the_servo_limits():
+    """真车 12-02：舵机中心 72、左右各 55° 算出 17°，舵机限位 35° 截掉了，巡检却按 17° 记方位。"""
+    from search_car.patrol.config import scan_window
+
+    assert scan_window(72, 55, 35, 145) == (35, 145)  # 整体挪进限位，宽度 110° 不变
+    assert scan_window(90, 55, 35, 145) == (35, 145)
+    assert scan_window(100, 30, 35, 145) == (70, 130)  # 够得着就不挪
+    assert scan_window(72, 80, 35, 145) == (35, 145)  # 比限位还宽：取限位
+
+
+def test_real_car_viewpoints_are_angles_the_servo_can_reach(tmp_path):
+    from search_car.link import SERVO_MAX, SERVO_MIN
+    from search_car.settings import load_patrol_config
+
+    cal = tmp_path / "patrol.json"
+    cal.write_text('{"servo_center": 72, "hfov_deg": 61.3, "rotate_sign": 1}')
+    cfg = load_patrol_config("mannequin-cv", path=cal)
+    assert cfg.viewpoints == (35, 72, 108, 145)
+    assert all(SERVO_MIN <= v <= SERVO_MAX for v in cfg.viewpoints)

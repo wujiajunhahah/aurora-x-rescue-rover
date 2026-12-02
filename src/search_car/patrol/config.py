@@ -8,6 +8,17 @@ from dataclasses import dataclass
 SERVO_CENTER = 90
 
 
+def scan_window(center: int, half: int, lo: int, hi: int) -> tuple[int, int]:
+    """扫描范围：舵机中心 ± half，整体挪进舵机限位 [lo, hi]（宽度不变；比限位还宽就取限位）。
+
+    2026-12-02 真车：中心 72、half 55 算出 17°，舵机被限位截成 35°，
+    巡检却按 17° 记方位和扫过的方向。
+    """
+    width = min(2 * half, hi - lo)
+    start = min(max(center - half, lo), hi - width)
+    return start, start + width
+
+
 def viewpoints_around(center: int, lo: int = 35, hi: int = 145, step: int = 27) -> tuple[int, ...]:
     """以舵机中心为基准每隔 step 度取一个扫描视点；离限位还差半步以上就把限位也加上。"""
     pts = [center + k * step for k in range(-6, 7) if lo <= center + k * step <= hi]
@@ -32,7 +43,8 @@ class PatrolConfig:
     frame_latency_s: float = 0.2  # 画面从拍摄到电脑收到的延迟（迟到的旧画面另由 stale_max_s 过滤）
     # ---- 扫描 ----
     viewpoints: tuple[int, ...] = (35, 62, 90, 118, 145)
-    view_count: int = 0  # >0：视点数固定，均匀铺在「中心 ± view_half」（对称）；0 = 按 view_step
+    # >0：视点数固定，均匀铺在「中心 ± view_half」挪进舵机限位后的范围；0 = 按 view_step
+    view_count: int = 0
     view_half: int = 55  # 左右各扫多大（舵机角度，相对中心）
     view_step: int = 27  # 视点间隔（按舵机中心自动排视点）；视场 61°，取 50 = 3 个视点
     servo_settle_s: float = 0.25

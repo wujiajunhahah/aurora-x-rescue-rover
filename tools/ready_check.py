@@ -83,13 +83,13 @@ def check_detectors():
     """targets.json 里每个目标：权重在本地、离线能加载、能推理一帧。"""
     import numpy as np
 
-    from search_car.targets import load_targets
+    from search_car.targets import DEMO_TARGET, load_targets, weights_path
     from search_car.vision import build_detector
 
     frame = np.full((240, 320, 3), 128, np.uint8)
     ok, skipped = [], []
     for name, t in load_targets().items():
-        weights = ROOT / "models" / t.detector.get("weights", "yolo26n.pt")
+        weights = weights_path(t)
         if not weights.exists():
             skipped.append(f"{name}（缺 {weights.name}）")
             continue
@@ -98,8 +98,8 @@ def check_detectors():
         t0 = time.monotonic()
         det.detect(frame)
         ok.append(f"{name} {1000 * (time.monotonic() - t0):.0f} ms")
-    if "mannequin-cv" not in " ".join(ok):
-        return "fail", "演示目标 mannequin-cv 加载不了"
+    if not any(x.startswith(f"{DEMO_TARGET} ") for x in ok):
+        return "fail", f"演示目标 {DEMO_TARGET} 加载不了（缺权重就从训练它的电脑拷到 models/）"
     detail = "、".join(ok)
     if skipped:
         return "ok", f"{detail}（没训练、不用的：{'、'.join(skipped)}）"
@@ -117,9 +117,10 @@ def check_console():
         wait_for_detector,
         wait_for_stream,
     )
+    from search_car.targets import DEMO_TARGET
 
     log = Path(tempfile.gettempdir()) / "ready_check_console.log"
-    proc, base = start_console(log, "--target", "mannequin-cv", "--detector", "yolo", mock=True)
+    proc, base = start_console(log, "--target", DEMO_TARGET, "--detector", "yolo", mock=True)
     try:
         if not wait_for_stream(base):
             return "fail", f"控制台没起来，看 {log}"

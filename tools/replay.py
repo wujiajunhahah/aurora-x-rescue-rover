@@ -59,11 +59,18 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("what", nargs="*", help="实验总表行号 / all / 录像路径；不写 = 最新一段真车录像")
+    ap.add_argument(
+        "what", nargs="*", help="实验总表行号 / all / 录像路径；不写 = 最新一段真车录像"
+    )
     ap.add_argument("--no-detect", action="store_true", help="不离线重跑检测（快）")
     a = ap.parse_args()
     todo = pick(a.what)
-    if not todo:
+    if not todo and not replay.log_rows():
+        print("实验总表还是空的（captures/experiments/LOG.md 没有行）：直接给录像路径，例如")
+        print(
+            "  replay.py captures/recordings/rec_20261202_100316.avi；不写参数 = 最新一段真车录像"
+        )
+    elif not todo:
         print("没有要复盘的（实验总表里的每一行都复盘过了）")
     for video, row in todo:
         if not video.exists():
@@ -74,7 +81,9 @@ def main() -> None:
         out = replay.write(rp, detect=not a.no_detect)
         for k, v in replay.numbers(rp):
             print(f"  {k}：{v}")
-        print(f"  → {out.relative_to(ROOT)}/（summary.md · keys.jpg · strip.jpg · timeline.png · frames.csv）")
+        print(
+            f"  → {out.relative_to(ROOT)}/（summary.md · keys.jpg · strip.jpg · timeline.png · frames.csv）"
+        )
 
 
 if __name__ == "__main__":

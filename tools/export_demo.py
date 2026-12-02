@@ -57,7 +57,13 @@ EVENT = re.compile(r"^\s*([\d.]+)s (.*)$")
 
 def start(key: str, trace: Path) -> tuple[subprocess.Popen, float]:
     sc = SCENARIOS[key]
-    env = {**os.environ, "SEARCH_CAR_MOCK_TRACE": str(trace), "SEARCH_CAR_MOCK_ROTATE_DPS": "213"}
+    rate = json.loads((ROOT / "config" / "patrol.json").read_text())["rotate_deg_per_s"]
+    # 模拟车按真车标定的转速转：find.py 按这个转速算脉冲，转角才对得上
+    env = {
+        **os.environ,
+        "SEARCH_CAR_MOCK_TRACE": str(trace),
+        "SEARCH_CAR_MOCK_ROTATE_DPS": str(rate),
+    }
     env.update({f"SEARCH_CAR_MOCK_{k}": v for k, v in sc["env"].items()})
     cmd = [sys.executable, str(ROOT / "tools" / "find.py"), "--mock", "--yes", "--rounds", "1"]
     cmd += ["--stage", str(sc["stage"]), "--seconds", str(sc["seconds"])]

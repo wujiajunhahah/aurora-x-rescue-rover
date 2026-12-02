@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from search_car.nav.speed import SpeedConfig
+from search_car.targets import DEMO_TARGET
 
 STEPS = (
     ("env", "环境与离线检查", "车不动"),
@@ -24,7 +25,7 @@ STEPS = (
     ("demo", "演示：巡航避障 + 找人偶（轮数不限）", "会动"),
 )
 TITLES = {k: t for k, t, _ in STEPS}
-TARGET = "mannequin-cv"
+TARGET = DEMO_TARGET
 
 DEFAULT_STEPS = "env,firmware,lifted,avoid,tape,search,patrol"
 

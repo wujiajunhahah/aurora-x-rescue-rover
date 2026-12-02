@@ -51,7 +51,8 @@ class MockWorld:
         if os.environ.get("SEARCH_CAR_MOCK_TARGET"):
             self.target = tuple(float(v) for v in os.environ["SEARCH_CAR_MOCK_TARGET"].split(","))
         self.detect_range_m = float(os.environ.get("SEARCH_CAR_MOCK_RANGE_M") or 0) or None
-        # SEARCH_CAR_MOCK_ROTATE_DPS=213：按真车标定的转速转（演练路线时转角才对得上）
+        # SEARCH_CAR_MOCK_ROTATE_DPS = config/patrol.json 的 rotate_deg_per_s：按真车标定的转速转
+        # （演练路线时转角才对得上；tools/export_demo.py 就是这样传的）
         self.rotate_dps = (
             float(os.environ.get("SEARCH_CAR_MOCK_ROTATE_DPS") or 0) or ROTATE_DEG_PER_S
         )

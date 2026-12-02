@@ -31,6 +31,7 @@ from search_car.nav.area import Area  # noqa: E402
 from search_car.nav.console_robot import ConsoleRobot, ConsoleRobotConfig  # noqa: E402
 from search_car.nav.mission import Mission, MissionConfig  # noqa: E402
 from search_car.nav.types import FreeSpace  # noqa: E402
+from search_car.targets import DEMO_TARGET  # noqa: E402
 
 
 def make_perceive(kind: str, hfov: float):
@@ -48,7 +49,7 @@ def make_perceive(kind: str, hfov: float):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--real", action="store_true", help="真车（默认用控制台模拟器）")
-    ap.add_argument("--target", default="mannequin-cv")
+    ap.add_argument("--target", default=DEMO_TARGET)
     ap.add_argument("--budget-min", type=float, default=3.0)
     ap.add_argument("--area", default="square:3")
     ap.add_argument("--perceive", choices=["depth", "open"], default="depth")

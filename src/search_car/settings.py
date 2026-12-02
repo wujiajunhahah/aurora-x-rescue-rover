@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 
 from .camera import FLIPS
+from .link import SERVO_MAX, SERVO_MIN
 from .patrol import PatrolConfig, viewpoints_around
+from .patrol.config import scan_window
 from .targets import get_target
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,8 +54,8 @@ def load_patrol_config(
         for k, v in data.items():
             if hasattr(cfg, k):
                 setattr(cfg, k, tuple(v) if isinstance(v, list) else v)
-    if "viewpoints" not in data:  # 扫描视点跟着舵机中心走
-        lo, hi = cfg.servo_center - cfg.view_half, cfg.servo_center + cfg.view_half  # 左右对称
+    if "viewpoints" not in data:  # 扫描视点跟着舵机中心走，挪进舵机限位
+        lo, hi = scan_window(cfg.servo_center, cfg.view_half, SERVO_MIN, SERVO_MAX)
         if cfg.view_count > 1:
             n = cfg.view_count
             cfg.viewpoints = tuple(round(lo + (hi - lo) * k / (n - 1)) for k in range(n))
