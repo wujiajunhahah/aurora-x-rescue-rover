@@ -93,27 +93,50 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         body = self._body()
-        ctl = self.app.ctl
         if path in ("/api/hold", "/api/pulse", "/api/cruise") and not self.app.drive:
             return self._json({"ok": False, "error": "driving disabled (--no-drive)"}, 403)
+        if "token" not in body or path in ("/api/record", "/api/auto"):
+            return self._post(path, body, auto=False)  # 没有令牌 = 人在网页上操作（或旧工具）
+        # 自动任务（找人偶 / 避障）发的：查令牌和执行在同一把锁里，
+        # 人工接管 / 停止 / 急停作废令牌以后，这个任务的指令一条也不会再生效
+        with self.app.auto_lock:
+            if self.app.auto_ok(body["token"]):
+                return self._post(path, body, auto=True)
+        if path in ("/api/release", "/api/stop_all") or body.get("action") in ("stop", "end"):
+            # 控制台已经替它停过车了；再停一次会打断人的手动操作或新开的任务
+            return self._json({"ok": True, "ignored": "task already stopped"})
+        return self._json({"ok": False, "error": "taken over"}, 409)
+
+    def _post(self, path: str, body: dict, auto: bool):
+        """auto：带着有效令牌的自动任务指令；False = 人（网页 / 键盘 / 旧工具）。"""
+        ctl = self.app.ctl
+        busy = {"ok": False, "error": "another task is running"}  # 一次只有一个任务：先停当前的
         if path == "/api/hold":
             motion = MOTIONS.get(body.get("motion", ""))
             if motion is None:
                 return self._json({"error": "unknown motion"}, 400)
-            self.app.manual_override()
+            if not auto:
+                self.app.manual_input()
             return self._json({"ok": ctl.hold(motion)})
         if path == "/api/release":
+            if not auto and self.app.automation_active:
+                # 页面切后台 / 失焦时会自动发一条「松手」：自动任务在跑时不算停车指令
+                # （要停用「停止」或急停；碰摇杆、键盘会人工接管）
+                return self._json({"ok": True, "ignored": "automation running"})
             return self._json({"ok": ctl.release()})
         if path == "/api/pulse":
             motion = MOTIONS.get(body.get("motion", ""))
             if motion is None:
                 return self._json({"error": "unknown motion"}, 400)
-            self.app.manual_override()
+            if not auto:
+                self.app.manual_input()
             return self._json({"ok": ctl.pulse(motion, int(body.get("ms", 200)))})
         if path == "/api/patrol":
             if body.get("action") == "start":
                 if ctl.estopped:
                     return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+                if not auto and self.app.automation_active:
+                    return self._json(busy, 409)
                 self.app.net_warning = "" if self.app.mock else route_warning(self.app.camera_ip)
                 if self.app.net_warning:
                     return self._json({"ok": False, "error": self.app.net_warning}, 409)
@@ -136,6 +159,8 @@ class Handler(SimpleHTTPRequestHandler):
             if action == "start":
                 if ctl.estopped:
                     return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+                if not auto and self.app.automation_active:
+                    return self._json(busy, 409)
                 if self.app.patrol.active or self.app.calibrating:
                     return self._json({"ok": False, "error": "stop the patrol first"}, 409)
                 if "wall" in body:
@@ -152,8 +177,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/calibrate":
             if ctl.estopped:
                 return self._json({"ok": False, "error": "emergency stop is active"}, 409)
-            if self.app.patrol.active:
-                return self._json({"ok": False, "error": "stop the patrol first"}, 409)
+            if self.app.automation_active:
+                return self._json(busy, 409)
             return self._json({"ok": self.app.calibrate(then_patrol=False)})
         if path == "/api/signal":
             pattern = str(body.get("pattern", "off")).lower()
@@ -165,13 +190,23 @@ class Handler(SimpleHTTPRequestHandler):
             self.app.set_muted(not bool(body.get("on", True)), body.get("volume"))
             return self._json({"ok": True, "muted": self.app.muted, "volume": self.app.volume})
         if path == "/api/estop":
-            ctl.estop()
+            self.app.estop()
             return self._json({"ok": True, "estopped": True})
         if path == "/api/reset":
-            ctl.reset()
+            self.app.reset_estop()
             return self._json({"ok": True, "estopped": False})
+        if path == "/api/stop_all":  # 网页「停止」、切模式、Esc：停掉一切自动任务，灯灭（不锁）
+            self.app.stop_all(str(body.get("reason") or "Stopped by user"), light="off")
+            return self._json({"ok": True})
+        if path == "/api/auto":  # 自动任务领 / 还令牌（roam.py 用）
+            if body.get("action") == "begin":
+                token = self.app.begin_auto(str(body.get("who", "")))
+                return self._json({"ok": True, "token": token})
+            self.app.end_auto(body.get("token"))
+            return self._json({"ok": True})
         if path == "/api/servo":
-            self.app.manual_override()  # 巡检中手动转摄像头 = 人工接管
+            if not auto:
+                self.app.manual_input()  # 自动任务中手动转摄像头 = 人工接管
             return self._json({"ok": True, "angle": ctl.set_servo(int(body.get("angle", 90)))})
         if path == "/api/snapshot":
             jpeg = self.app.hub.jpeg
@@ -185,13 +220,22 @@ class Handler(SimpleHTTPRequestHandler):
             if body.get("action") == "start":
                 if ctl.estopped:
                     return self._json({"ok": False, "error": "emergency stop is active"}, 409)
-                if self.app.worker is None or self.app.worker.state != "ready":
+                stage = int(body.get("stage", 1))
+                # 避障巡航（阶段 0）不用检测器
+                if stage != 0 and (self.app.worker is None or self.app.worker.state != "ready"):
                     return self._json({"ok": False, "error": "detector not ready"}, 409)
+                if self.app.automation_active:
+                    return self._json(busy, 409)
+                if not self.app.video_ok:  # 看不见就别走
+                    return self._json({"ok": False, "error": "no video"}, 409)
+                self.roam.join(3.0)  # 上一轮刚叫停、还在收尾（停车、停录像、记总表）：等它收完
+                if self.roam.running:
+                    return self._json({"ok": False, "error": "already running"}, 409)
                 keys = ("stage", "leg_m", "area_m", "wall", "seconds")
                 opts = {k: body[k] for k in keys if k in body}
                 base = f"http://127.0.0.1:{self.server.server_port}"
                 return self._json({"ok": self.roam.start(base, **opts)})
-            self.roam.stop()
+            self.app.stop_all("Stopped by user", light="off")
             return self._json({"ok": True})
         if path == "/api/record":
             if body.get("on"):
@@ -305,6 +349,7 @@ def main() -> None:
     )
     Handler.app = app
     Handler.roam = RoamRunner(args.target, mock=args.mock)
+    app.roam_runner = Handler.roam  # 人工接管 / 停止 / 急停时一起停掉网页上的任务
     app.start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True

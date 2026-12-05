@@ -12,14 +12,26 @@ stage 3 避障找：固件避障巡航一直走，摄像头同时左右扫、一
 # ruff: noqa: E501  中文注释和日志不拆行
 from __future__ import annotations
 
+import json
 import threading
 import time
+import urllib.error
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .console_client import api, frame_jpeg
 
 DONE = ("ARRIVED", "LOCKED", "NOT_FOUND", "ABORTED")
+
+
+class TakenOver(Exception):
+    """控制台作废了这个任务的令牌：人工接管、按了停止、急停，或者别的自动任务开始了。"""
+
+
+class RoamAbort(Exception):
+    """这一轮没法接着跑（比如画面断了）：停车结束，灯琥珀色。"""
+
+
 STAGES = {
     0: "cruise only",
     1: "search in place",
@@ -49,6 +61,7 @@ class RoamConfig:
     seen_window_s: float = 1.5
     ignore_after_miss_s: float = 5.0  # stage 3：停下没确认住、接着巡航后，这么久不理识别结果
     record: bool = True  # 每轮自动录像（控制台 /api/record）
+    video_lost_s: float = 2.0  # 画面断了（控制台判断「断了」本身要 0~3 s）再过这么久：停车结束这一轮（看不见就别走）
 
 
 @dataclass
@@ -75,10 +88,18 @@ class Roam:
         self._halt = threading.Event()
         self._t0 = 0.0
         self._last_save = -1.0
+        self.token: int | None = None  # 控制台发的自动任务令牌（旧控制台没有 = None）
+        self.finished = False  # run() 进入收尾以后为 True
+        self._lost_since: float | None = None  # 画面从什么时候断的
 
     # ---------- 给网页 / 终端 ----------
     def stop(self) -> None:
         self._halt.set()
+
+    @property
+    def active(self) -> bool:
+        """在跑、没被叫停、还没进收尾。"""
+        return not self.finished and not self._halt.is_set()
 
     def status(self) -> dict:
         r = self.res
@@ -102,27 +123,39 @@ class Roam:
         self._t0 = time.monotonic()
         if self.frames_dir:
             self.frames_dir.mkdir(parents=True, exist_ok=True)
+        got = api(self.base, "/api/auto", {"action": "begin", "who": f"stage {self.cfg.stage}"})
+        self.token = got.get("token") if isinstance(got, dict) else None
         if self.cfg.record:
             r.video = api(self.base, "/api/record", {"on": True}).get("file")
             self._log(f"recording {r.video}")
         self._log(f"stage {self.cfg.stage}: {STAGES.get(self.cfg.stage, '?')}")
+        taken = failed = False
         try:
             self._mission()
+        except TakenOver:
+            taken = True
+            r.stop_reason = r.stop_reason or "taken over (manual / stop / e-stop)"
+        except RoamAbort as exc:
+            failed = True
+            r.stop_reason = str(exc)
+            self._log(r.stop_reason)
+        except Exception:
+            failed = True
+            raise
         finally:
-            for path, body in (
-                ("/api/patrol", {"action": "stop"}),
-                ("/api/cruise", {"action": "stop"}),
-                ("/api/release", {}),
-            ):
-                try:
-                    api(self.base, path, body)
-                except OSError:
-                    pass
+            self.finished = True
+            # 收尾指令也带令牌：令牌已作废（被接管 / 停止 / 急停）时控制台已经替它停过车，
+            # 会忽略这几条，不会打断人的手动操作或新开的任务
+            self._quiet("/api/patrol", {"action": "stop"})
+            self._quiet("/api/cruise", {"action": "stop"})
+            self._quiet("/api/release", {})
             if r.video:
-                try:
-                    api(self.base, "/api/record", {"on": False})
-                except OSError:
-                    pass
+                self._quiet("/api/record", {"on": False})
+            if not taken and not self._halt.is_set() and r.result != "ARRIVED":
+                # 自己结束的：避障巡航到点 → 灭；没找到 / 画面断了 / 出错 → 琥珀色 + 一声低音。
+                # 被接管 / 停止 / 急停的不管：控制台已经设好灯了
+                self._light("off" if self.cfg.stage == 0 and not failed else "stopped")
+            self._quiet("/api/auto", {"action": "end"})
             r.seconds = round(time.monotonic() - self._t0, 1)
             self.phase = r.result or "STOPPED"
             self._log(f"done: {r.result or 'stopped'} {r.stop_reason}".rstrip())
@@ -182,13 +215,15 @@ class Roam:
     # ---------- 原地扫（巡检）----------
     def _patrol(self, sweeps: int) -> dict:
         """开巡检：sweeps=1 扫满一整圈没找到就结束（NOT_FOUND）；0 = 一直扫到到达 / 停止 / 时间到。"""
-        r = api(self.base, "/api/patrol", {"action": "start", "calibrate": False, "sweeps": sweeps})
+        r = self._req("/api/patrol", {"action": "start", "calibrate": False, "sweeps": sweeps})
         if not r.get("ok"):
             raise RuntimeError(f"控制台拒绝开始巡检：{r}")
         last, p = "", {}
         while not self._halt.is_set() and self._left() > 0:
             time.sleep(0.4)
-            p = api(self.base, "/api/status")["patrol"]
+            st = self._status()
+            self._check_video(st)
+            p = st["patrol"]
             self.phase = p["phase"]
             if p["phase"] in ("CONFIRM", "ALIGN", "APPROACH") and self.res.found_s is None:
                 self.res.found_s = round(time.monotonic() - self._t0, 1)
@@ -198,7 +233,7 @@ class Roam:
                 last = msg
             if p["phase"] in DONE:
                 break
-        api(self.base, "/api/patrol", {"action": "stop"})
+        self._quiet("/api/patrol", {"action": "stop"})
         return p
 
     # ---------- 换地方 ----------
@@ -208,8 +243,9 @@ class Roam:
         c, r = self.cfg, self.res
         cruise = c.stage in (0, 3)
         self.phase = "CRUISE" if cruise else "MOVE"
-        if cruise and not api(
-            self.base, "/api/cruise", {"action": "start", "speed": c.speed, "wall": c.wall}
+        self._light("search")  # 巡航 / 走着找：蓝色呼吸
+        if cruise and not self._req(
+            "/api/cruise", {"action": "start", "speed": c.speed, "wall": c.wall}
         ).get("ok"):
             raise RuntimeError("控制台拒绝巡航（急停中？）")
         self._log(
@@ -233,20 +269,21 @@ class Roam:
                 ):  # 直走：一个脉冲做完再发下一个（单个 ≤ 1000 ms）
                     ms = int(min(800, (t_end - now) * 1000))
                     if ms >= 60:
-                        api(self.base, "/api/pulse", {"motion": "forward", "ms": ms})
+                        self._req("/api/pulse", {"motion": "forward", "ms": ms})
                         pulse_until = now + ms / 1000 + 0.05
                 time.sleep(0.15)
                 now = time.monotonic()
-                st = api(self.base, "/api/status")
+                st = self._status()
                 if st["control"]["estopped"] or (cruise and not st["control"].get("cruise")):
                     r.stop_reason = "stopped by the console (e-stop / WiFi lost)"
                     self._log(r.stop_reason)
                     self._halt.set()
                     return False
+                self._check_video(st)
                 self._save_frame()
                 if now >= view_until:  # 摄像头扫到下一个视点；巡航时顺便看车是不是被顶住了
                     if cruise and (st["stream"].get("frame_age") or 9) < 0.5:
-                        cur = _small(frame_jpeg(self.base))
+                        cur = _small(self._frame())
                         prev = last_at.get(vi)
                         still = (
                             still + 1
@@ -257,7 +294,7 @@ class Roam:
                         )
                         last_at[vi] = cur
                         if still >= 2:  # 两个视点都和上一圈一样：车没在走（超声波测不到的东西挡着）
-                            api(self.base, "/api/cruise", {"action": "avoid"})
+                            self._req("/api/cruise", {"action": "avoid"})
                             r.avoid_requests += 1
                             self._log("picture unchanged at 2 views -> asked the firmware to avoid")
                             still, last_at = 0, {}
@@ -277,13 +314,7 @@ class Roam:
                         return True
             return False
         finally:
-            try:
-                api(
-                    self.base,
-                    *(("/api/cruise", {"action": "stop"}) if cruise else ("/api/release", {})),
-                )
-            except OSError:
-                pass
+            self._quiet(*(("/api/cruise", {"action": "stop"}) if cruise else ("/api/release", {})))
 
     def _turn(self, deg: float) -> None:
         """原地转 deg（正 = 右），按标定转速换成脉冲。"""
@@ -292,7 +323,7 @@ class Roam:
         total = round(abs(deg) / c.rotate_deg_per_s * 1000)
         motion = "rotate_right" if deg > 0 else "rotate_left"
         for ms in chunks(total, 900):  # 控制台单个脉冲最多 1000 ms
-            api(self.base, "/api/pulse", {"motion": motion, "ms": ms})
+            self._req("/api/pulse", {"motion": motion, "ms": ms})
             time.sleep(ms / 1000 + 0.15)
         time.sleep(0.4)
         self.res.turns += 1
@@ -301,7 +332,46 @@ class Roam:
     # ---------- 小工具 ----------
     def _servo(self, angle: int | None) -> None:
         if angle is not None:
-            api(self.base, "/api/servo", {"angle": angle})
+            self._req("/api/servo", {"angle": angle})
+
+    def _req(self, path: str, body: dict) -> dict:
+        """自动任务发给控制台的指令：带上令牌；令牌被作废（人工接管 / 停止 / 急停）就整轮停下。"""
+        if self.token is not None:
+            body = {**body, "token": self.token}
+        try:
+            r = api(self.base, path, body)
+        except urllib.error.HTTPError as e:  # 控制台拒绝（409 等）：读出原因，别让这一轮带着英文报错崩掉
+            r = _error_body(e)
+        if isinstance(r, dict) and r.get("error") == "taken over":
+            raise TakenOver()
+        return r
+
+    def _check_video(self, st: dict) -> None:
+        """画面断了 video_lost_s 秒：看不见就别走，停车结束这一轮。"""
+        now = time.monotonic()
+        if st.get("stream", {}).get("connected", True):
+            self._lost_since = None
+        elif self._lost_since is None:
+            self._lost_since = now
+        elif now - self._lost_since >= self.cfg.video_lost_s:
+            raise RoamAbort(f"camera lost for {self.cfg.video_lost_s:.0f} s")
+
+    def _status(self) -> dict:
+        st = api(self.base, "/api/status")
+        auto = st.get("auto")
+        if self.token is not None and auto is not None and auto.get("token") != self.token:
+            raise TakenOver()  # 别人接管了：不等下一条指令被拒，马上停
+        return st
+
+    def _light(self, pattern: str) -> None:
+        self._quiet("/api/signal", {"pattern": pattern})
+
+    def _quiet(self, path: str, body: dict) -> None:
+        """不在乎结果的指令（灯、收尾）：带令牌发，出错 / 被接管都不管。"""
+        try:
+            self._req(path, body)
+        except (OSError, TakenOver):
+            pass
 
     def _save_frame(self) -> None:
         if not self.frames_dir:
@@ -309,11 +379,19 @@ class Roam:
         t = time.monotonic() - self._t0
         if t - self._last_save < 0.5:
             return
+        jpeg = self._frame()
+        if jpeg is None:
+            return
         self.res.frames += 1
-        (self.frames_dir / f"{self.res.frames:04d}_{t:05.1f}s.jpg").write_bytes(
-            frame_jpeg(self.base)
-        )
+        (self.frames_dir / f"{self.res.frames:04d}_{t:05.1f}s.jpg").write_bytes(jpeg)
         self._last_save = t
+
+    def _frame(self) -> bytes | None:
+        """当前画面；还没有画面（控制台 503）或一时取不到就返回 None，不让这一轮崩掉。"""
+        try:
+            return frame_jpeg(self.base)
+        except OSError:
+            return None
 
     def _log(self, msg: str) -> None:
         line = f"{time.monotonic() - self._t0:6.1f}s {msg}"
@@ -336,6 +414,14 @@ def chunks(total_ms: int, most: int) -> list[int]:
     （原来用浮点余数循环：633.8 ms 发完 633 剩 0.8，int 成 0 就死循环。）"""
     n = -(-max(total_ms, 0) // most)
     return [total_ms // n + (1 if i < total_ms % n else 0) for i in range(n)] if n else []
+
+
+def _error_body(e: urllib.error.HTTPError) -> dict:
+    try:
+        r = json.loads(e.read())
+    except (ValueError, OSError):
+        r = None
+    return r if isinstance(r, dict) else {"ok": False, "error": f"HTTP {e.code}"}
 
 
 def _small(jpeg: bytes):

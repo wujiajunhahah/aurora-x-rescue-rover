@@ -173,10 +173,10 @@ class MotionController:
         with self._lock:
             self.estopped = False
 
-    def command(self, text: str) -> None:
-        """立即发送一条非运动指令（灯语、到达闸门、声音开关）。"""
+    def command(self, text: str) -> bool:
+        """立即发送一条非运动指令（灯语、到达闸门、声音开关）；返回是否送到。"""
         with self._io:
-            self._send(text)
+            return self._send(text)
 
     def set_servo(self, angle: int) -> int:
         with self._lock:

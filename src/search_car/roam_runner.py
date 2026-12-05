@@ -30,6 +30,15 @@ class RoamRunner:
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
 
+    @property
+    def active(self) -> bool:
+        """在跑而且没被叫停（叫停或跑完以后，线程还要收尾一小会儿：停车、停录像、记总表）。"""
+        return self.running and self.roam is not None and self.roam.active
+
+    def join(self, timeout: float) -> None:
+        if self.thread is not None:
+            self.thread.join(timeout)
+
     def start(self, base: str, **options) -> bool:
         if self.running:
             return False
@@ -49,6 +58,7 @@ class RoamRunner:
         live = self.roam.status() if self.roam is not None else {"phase": "IDLE", "events": []}
         return {
             "running": self.running,
+            "active": self.active,
             "rounds": self.rounds,
             "last": self.last,
             "error": self.error,

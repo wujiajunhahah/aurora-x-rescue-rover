@@ -66,6 +66,7 @@ class MockWorld:
         self.arrived = False
         self.light = "off"
         self.muted = True
+        self.watchdog_ms, self.last_cmd = 0, time.monotonic()  # 模拟固件 v2 超时停车（$W）
         self.battery_v = 7.78
         self.t0 = time.monotonic()
         self._last = time.monotonic()
@@ -89,6 +90,7 @@ class MockWorld:
         if m:
             code, ms = int(m.group(1)), int(m.group(2))
             with self.lock:
+                self.last_cmd = time.monotonic()
                 self.cruise = 0
                 self.motion = Motion(code) if 1 <= code <= 7 else Motion.STOP
                 self.pulse_until = time.monotonic() + ms / 1000 if ms else 0.0  # 模拟固件 v2 计时
@@ -102,6 +104,7 @@ class MockWorld:
                 if not speed and self.cruise:
                     self.motion = Motion.STOP
                 self.cruise, self.cruise_last = speed, time.monotonic()
+                self.last_cmd = self.cruise_last
             return
         if text == "$N#":
             with self.lock:
@@ -112,6 +115,11 @@ class MockWorld:
         if m:
             with self.lock:
                 self.servo = int(m.group(1))
+            return
+        m = re.fullmatch(r"\$W(\d+)#", text)
+        if m:
+            with self.lock:
+                self.watchdog_ms = int(m.group(1))
             return
         m = re.fullmatch(r"\$([ALS])(\d+)#", text)
         if m:
@@ -158,6 +166,15 @@ class MockWorld:
                 self.yaw += self.rotate_dps * dt
             if self.pulse_until and now >= self.pulse_until:
                 self.motion, self.pulse_until = Motion.STOP, 0.0
+            # 固件超时停车：持续运动（非脉冲、非巡航）超过 watchdog_ms 没收到运动指令就停
+            if (
+                self.watchdog_ms
+                and self.motion != Motion.STOP
+                and not self.pulse_until
+                and not self.cruise
+                and now - self.last_cmd > self.watchdog_ms / 1000
+            ):
+                self.motion = Motion.STOP
             self.battery_v = max(6.4, 7.78 - 0.0004 * (now - self.t0))
 
     def _move(self, dx: float, dz: float) -> None:
@@ -330,15 +347,32 @@ class MockTrace:
 
 
 class MockLink:
-    """代替 WsLink：不发网络，只更新模拟世界。"""
+    """代替 WsLink：不发网络，只更新模拟世界。
+
+    故障注入（压力测试、演练断网用）：fail_p 每条指令丢掉的概率，delay_s 每条指令的延迟，
+    down_until（time.monotonic() 时刻）之前全部发不出去。前两个也可以用环境变量
+    SEARCH_CAR_MOCK_FAIL_P、SEARCH_CAR_MOCK_DELAY_S 设。
+    """
 
     def __init__(self, world: MockWorld):
         self.world = world
         self.ok, self.latency_ms, self.last_error, self.sent = True, 3.0, "", 0
+        self.fail_p = float(os.environ.get("SEARCH_CAR_MOCK_FAIL_P") or 0)
+        self.delay_s = float(os.environ.get("SEARCH_CAR_MOCK_DELAY_S") or 0)
+        self.down_until = 0.0
+        self.lost = 0
+        self._rng = random.Random(11)
 
     def send(self, text: str) -> bool:
+        if self.delay_s:
+            time.sleep(self.delay_s)
+        if time.monotonic() < self.down_until or (self.fail_p and self._rng.random() < self.fail_p):
+            self.ok, self.last_error = False, "simulated: command lost"
+            self.lost += 1
+            return False
         self.world.apply_text(text)
         self.sent += 1
+        self.ok, self.last_error = True, ""
         return True
 
 
@@ -361,6 +395,7 @@ class MockCamera(threading.Thread):
         ]
         self.connected = True
         self.error = ""
+        self.stall_until = 0.0  # 故障注入：这个时刻之前不出新画面（画面卡住）
         self._halt = threading.Event()
 
     def run(self) -> None:
@@ -406,7 +441,7 @@ class MockCamera(threading.Thread):
                 cv2.circle(img, ((x0 + x1) // 2, y0 + head), head, (150, 180, 225), -1)  # 头
             img = cv2.GaussianBlur(img, (0, 0), 3.0)  # 模糊膜
             ok, enc = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
-            if ok:
+            if ok and time.monotonic() >= self.stall_until:
                 self.hub.put(enc.tobytes())
 
     def close(self) -> None:

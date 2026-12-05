@@ -251,6 +251,19 @@ def test_reports_not_found_and_terminates_without_target():
         assert ("arrived" not in [p for _, p in sim.signals]) and sim.signals[-1][1] == "stopped"
 
 
+def test_not_found_at_one_spot_keeps_the_search_light():
+    """找人偶的一个地方扫满一圈没找到（sweeps=1）：车接着去下一个地方，灯保持蓝色呼吸、不响。
+    整轮没找到时由 roam.py 设琥珀色。"""
+    for seed in range(5):
+        cfg = PatrolConfig(approach=False)
+        sim = Sim(cfg, random.Random(seed), target=False)
+        patrol = Patrol(sim, cfg)
+        patrol.start(0.0, sweeps=1)
+        loop(sim, patrol, 300.0)
+        assert patrol.s.result == "NOT_FOUND", patrol.s.message
+        assert sim.signals[-1][1] == "search" and "stopped" not in [p for _, p in sim.signals]
+
+
 def test_robust_to_large_rotation_error():
     """原地转动比标定值快或慢 30%：仍应扫到（靠视野重叠和视觉回看）。"""
     ok = sum(

@@ -371,6 +371,10 @@ class Patrol(ScanPhase, AlignPhase, ApproachPhase):
         self._rot = None
         if result != "ARRIVED":
             self._arm(0)
+        if result == "NOT_FOUND" and self.sweeps and signal == "stopped":
+            # 找人偶在这个地方没找到，接着去下一个地方：灯保持蓝色呼吸、不响
+            # （整轮没找到由 roam.py 收尾时设琥珀色）
+            signal = "search"
         if signal:
             self.act.signal(signal)
         self._event(message)

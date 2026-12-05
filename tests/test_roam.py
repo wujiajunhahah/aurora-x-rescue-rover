@@ -60,7 +60,7 @@ def _run_stage(stage, monkeypatch, fake=None, **kw):
     monkeypatch.setattr(R, "frame_jpeg", lambda base: b"")
     real_sleep = _time.sleep
     monkeypatch.setattr(R.time, "sleep", lambda s: real_sleep(min(s, 0.005)))
-    cfg = R.RoamConfig(stage=stage, seconds=30, leg_m=0.05, record=False, **kw)
+    cfg = R.RoamConfig(**{"stage": stage, "seconds": 30, "leg_m": 0.05, "record": False, **kw})
     return R.Roam("http://x", cfg).run(), fake
 
 
@@ -144,3 +144,90 @@ def test_moving_stops_only_when_two_different_frames_see_it(monkeypatch):
     assert r.handoffs == 0
     r, _ = _run_stage(2, monkeypatch, fake=_FakeConsole(dets=det, new_frames=True))
     assert r.handoffs >= 1
+
+
+class _TokenConsole(_FakeConsole):
+    """带令牌的控制台：第 revoke_at 次查状态时令牌被作废（有人碰了摇杆）。"""
+
+    def __init__(self, revoke_at=3, **kw):
+        super().__init__(**kw)
+        self.token, self.revoke_at = None, revoke_at
+
+    def api(self, base, path, body=None, timeout=5):
+        if path == "/api/auto":
+            self.calls.append((path, body))
+            if body.get("action") == "begin":
+                self.token = 7
+                return {"ok": True, "token": 7}
+            return {"ok": True}
+        if body and "token" in body and body["token"] != self.token:
+            self.calls.append((path, body))
+            if body.get("action") in ("stop", "end") or path == "/api/release":
+                return {"ok": True, "ignored": "task already stopped"}
+            return {"ok": False, "error": "taken over"}
+        r = super().api(base, path, body, timeout)
+        if path == "/api/status":
+            if self.polls >= self.revoke_at:
+                self.token = None
+            r["auto"] = {"token": self.token}
+        return r
+
+
+def test_roam_stops_at_once_when_its_token_is_revoked(monkeypatch):
+    """人工接管：令牌一作废，找人偶马上停，所有动作都带令牌，不再发任何动作，也不改灯。"""
+    r, fake = _run_stage(3, monkeypatch, fake=_TokenConsole())
+    assert r.result is None and r.stop_reason.startswith("taken over")
+    moves = [(p, b) for p, b in fake.calls if p in ("/api/pulse", "/api/servo", "/api/cruise")]
+    assert moves and all(b.get("token") == 7 for _, b in moves)
+    polls = [i for i, (p, _) in enumerate(fake.calls) if p == "/api/status"]
+    after = fake.calls[polls[fake.revoke_at - 1] + 1 :]  # 令牌作废那次查状态之后：只剩收尾
+    assert {p for p, _ in after} <= {"/api/patrol", "/api/cruise", "/api/release", "/api/auto"}
+    assert all(b.get("action") in (None, "stop", "end") for p, b in after if p != "/api/release")
+    assert not [b for p, b in fake.calls if p == "/api/signal" and b.get("pattern") == "stopped"]
+    assert fake.calls[-1] == ("/api/auto", {"action": "end", "token": 7})
+
+
+def test_lost_camera_ends_the_round_with_a_reason(monkeypatch):
+    """画面断了：看不见就别走，停车结束这一轮，灯琥珀色。"""
+
+    class Blind(_FakeConsole):
+        def api(self, base, path, body=None, timeout=5):
+            r = super().api(base, path, body, timeout)
+            if path == "/api/status":
+                r["stream"] = {"connected": False, "frame_age": 9}
+            return r
+
+    r, fake = _run_stage(3, monkeypatch, fake=Blind(), video_lost_s=0.05)
+    assert r.result is None and "camera lost" in r.stop_reason
+    assert fake.paths("/api/signal")[-1] == {"pattern": "stopped"}
+    assert fake.paths("/api/cruise")[-1] == {"action": "stop"}
+
+
+def test_avoid_cruise_that_runs_its_time_turns_the_light_off(monkeypatch):
+    r, fake = _run_stage(0, monkeypatch, seconds=0.2)
+    assert r.result is None and fake.paths("/api/signal")[-1] == {"pattern": "off"}
+
+
+def test_a_console_refusal_is_read_not_raised(monkeypatch):
+    """控制台用 409 拒绝时（urllib 会抛 HTTPError）：读出原因；「被接管」= 整轮停，其余照常返回。"""
+    import io
+    import json
+    import urllib.error
+
+    import pytest
+
+    from search_car import roam as R
+
+    reply = {}
+
+    def api(base, path, body=None, timeout=5):
+        data = io.BytesIO(json.dumps(reply).encode())
+        raise urllib.error.HTTPError(base + path, 409, "Conflict", {}, data)
+
+    monkeypatch.setattr(R, "api", api)
+    roam = R.Roam("http://x", R.RoamConfig())
+    reply.update(ok=False, error="taken over")
+    with pytest.raises(R.TakenOver):
+        roam._req("/api/pulse", {"motion": "forward", "ms": 100})
+    reply.update(error="another task is running")
+    assert roam._req("/api/cruise", {"action": "start"}) == reply

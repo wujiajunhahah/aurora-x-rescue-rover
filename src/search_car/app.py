@@ -37,6 +37,8 @@ class ControllerActuator:
     def __init__(self, ctl: MotionController, drive: bool = True):
         self.ctl, self.drive = ctl, drive  # drive=False：拒绝一切车轮动作（第二道保险）
         self.last_signal = "off"
+        self._signal_at, self._signal_ok = -1e9, True
+        self._signal_lock = threading.Lock()
 
     def set_servo(self, angle: int) -> None:
         self.ctl.set_servo(angle)
@@ -71,8 +73,17 @@ class ControllerActuator:
         return self.ctl.busy
 
     def signal(self, pattern: str) -> None:
-        self.last_signal = pattern
-        self.ctl.command(encode_light(Light[pattern.upper()]))
+        with self._signal_lock:
+            now = time.monotonic()
+            if pattern == self.last_signal and self._signal_ok and now - self._signal_at < 1.5:
+                return  # 刚送到过同一个灯语：固件会从头再放一遍（琥珀色会响两声），不重发
+            self.last_signal, self._signal_at = pattern, now
+            self._signal_ok = self.ctl.command(encode_light(Light[pattern.upper()]))
+
+    def resend_signal(self) -> None:
+        """上一个灯语没送到（WiFi 断了一下）：每秒补发一次，直到车上的灯和网页显示的一致。"""
+        if not self._signal_ok and time.monotonic() - self._signal_at >= 1.0:
+            self.signal(self.last_signal)
 
     def arm_arrival(self, cm: int) -> None:
         self.ctl.command(encode_arrival(cm))
@@ -150,6 +161,16 @@ class App:
             )
             self.ctl.on_note = lambda msg: self.runlog.event("log", msg=msg)
         self._run_id, self._run_open, self._last_snap = None, False, 0.0
+        # 自动任务令牌（遥操分支）：找人偶 / 避障巡航开始时领一个，之后的运动请求都带着它。
+        # 人工接管、全部停止、急停都会作废令牌：自动任务的请求被拒、自己停下，不会和手动抢控制；
+        # 新领令牌也会作废旧的：网页和 find.py 不会同时控制一辆车
+        self.auto_lock = threading.RLock()  # server.py 查令牌和执行自动任务指令时也拿这把锁
+        self._token_seq = 0
+        self.auto_token: int | None = None
+        self.auto_who = ""
+        self.override_seq = 0  # 人工接管 / 全部停止的次数（网页显示用）
+        self.roam_runner = None  # 网页「检索 / 避障」的后台任务（server.py 装上；测试里可以没有）
+        self._link_lost = False  # 这次断联已经全停过
 
     def start(self) -> None:
         self.reader.start()
@@ -179,13 +200,15 @@ class App:
             try:
                 if self.ctl.estopped and self.patrol.active:
                     self.patrol.stop("Emergency stop")
-                if self.ctl.fail_streak >= 3 and self.ctl.cruise_speed:
-                    self.ctl.release()
-                    self.ctl._note("cruise stopped: commands are not reaching the car")
-                if self.ctl.fail_streak >= 3 and (self.patrol.active or self.calibrating):
-                    self.cancel_calibration()
-                    self.patrol.stop("Commands are not reaching the car (WiFi lost?)")
+                if self.ctl.fail_streak < 3:
+                    self._link_lost = False
+                elif not self._link_lost and self.automation_active:
+                    # 指令连续发不出去（WiFi 断了）：自动任务全停一次、灯琥珀色
+                    # （灯也可能发不到，固件看门狗会停车）；发送恢复前不重复停
+                    self._link_lost = True
+                    self.stop_all("Commands are not reaching the car (WiFi lost?)", light="stopped")
                 self.patrol.step(time.monotonic())
+                self.actuator.resend_signal()
                 self._record()
                 if self.trace:
                     rec = self.recorder.path.name if self.recorder.active else None
@@ -345,13 +368,87 @@ class App:
         self.patrol.release_arrival()
         return self.ctl.cruise(speed)
 
-    def manual_override(self) -> None:
-        """人工接管：巡检中 → 中止巡检；到达后 → 解除固件对前进的锁定。"""
+    # ---------------- 谁在控制车（遥操分支）----------------
+    def begin_auto(self, who: str = "") -> int:
+        """自动任务开始：发一个新令牌，旧令牌作废（后开的接管前一个，同时只有一个自动任务）。"""
+        with self.auto_lock:
+            self._token_seq += 1
+            self.auto_token, self.auto_who = self._token_seq, who
+            return self.auto_token
+
+    def end_auto(self, token: int | None) -> None:
+        with self.auto_lock:
+            if token is not None and token == self.auto_token:
+                self.auto_token, self.auto_who = None, ""
+
+    def auto_ok(self, token) -> bool:
+        """自动任务的这条请求还算数吗：令牌被作废（人工接管、停止、急停）就不算。"""
+        with self.auto_lock:
+            return token is not None and token == self.auto_token
+
+    @property
+    def automation_active(self) -> bool:
+        runner = self.roam_runner
+        return bool(
+            self.auto_token is not None
+            or (runner is not None and runner.active)  # 叫停后线程收尾的那一小会儿不算
+            or self.patrol.active
+            or self.calibrating
+            or self.ctl.cruise_speed
+        )
+
+    def stop_all(self, reason: str, light: str = "off") -> None:
+        """停掉一切自动任务（找人偶、避障巡航、巡检、标定），车停下，灯设成 light。
+
+        light：用户按停止 / 切模式 → off；人工接管、急停 → stopped（琥珀色 + 一声低音）。
+        """
+        with self.auto_lock:
+            self.auto_token, self.auto_who = None, ""
+            self.override_seq += 1
+        if self.roam_runner is not None:
+            self.roam_runner.stop()
         self.cancel_calibration()
         if self.patrol.active:
-            self.patrol.stop("Manual override")
+            self.patrol.stop(reason, by_user=light == "off")  # 巡检自己会设灯
+        else:
+            if self.patrol.armed:
+                self.patrol.release_arrival()
+            self.actuator.signal(light)
+        self.ctl.release()  # 也打断自动任务正在做的脉冲：手动指令马上生效
+        self.ctl._note(f"all tasks stopped: {reason}")
+
+    def manual_input(self) -> None:
+        """摇杆、小步、摄像头这些手动输入：自动任务在跑 → 人工接管（全停、琥珀色）；
+        没在跑 → 只解开到达锁定（到达后手动开回来）。"""
+        if self.automation_active:
+            self.stop_all("Manual override", light="stopped")
         elif self.patrol.armed:
             self.patrol.release_arrival()
+
+    def estop(self) -> None:
+        """急停：锁住运动，作废自动任务，灯琥珀色。"""
+        self.ctl.estop()
+        with self.auto_lock:
+            self.auto_token, self.auto_who = None, ""
+            self.override_seq += 1
+        if self.roam_runner is not None:
+            self.roam_runner.stop()
+        self.cancel_calibration()
+        self.actuator.signal("stopped")
+
+    def reset_estop(self) -> None:
+        self.ctl.reset()
+        if not self.automation_active:
+            self.actuator.signal("off")
+
+    @property
+    def video_ok(self) -> bool:
+        """摄像头连着、3 s 内来过新画面。"""
+        return bool(self.reader.connected) and (self.hub.age() or 99) < 3
+
+    def manual_override(self) -> None:
+        """旧名字（兼容）：等于 manual_input()。"""
+        self.manual_input()
 
     def status(self) -> dict:
         telemetry = self.world.telemetry() if self.world else None
@@ -365,7 +462,7 @@ class App:
             "config_ok": self.ctl.config_ok,
             "uptime": round(time.time() - self.started),
             "stream": {
-                "connected": bool(self.reader.connected) and (self.hub.age() or 99) < 3,
+                "connected": self.video_ok,
                 "fps": round(self.hub.fps, 1),
                 "frame_age": self.hub.age(),
                 "error": self.reader.error,
@@ -376,6 +473,12 @@ class App:
                 "error": self.link.last_error,
             },
             "control": self.ctl.snapshot(),
+            "auto": {
+                "token": self.auto_token,
+                "who": self.auto_who,
+                "override": self.override_seq,
+                "active": self.automation_active,
+            },
             "recording": {
                 "active": self.recorder.active,
                 "seconds": self.recorder.seconds(),
