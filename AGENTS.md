@@ -51,7 +51,7 @@
 ./scripts/setup.sh                 # 创建 .venv 并安装 Python 依赖
 .venv/bin/pytest                   # 单元测试
 .venv/bin/ruff check .             # 静态检查
-./scripts/build_firmware.sh        # 编译固件（arduino-cli 启动约 100 秒，属正常）
+./scripts/build_firmware.sh        # 编译固件（不扫 ~/Documents 的库后几秒；见 HARDWARE_PROTOCOL）
 PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload   # 上传（先拔摄像头线！串口号会变）
 ./scripts/run_console.sh --mock    # 手机/电脑控制台（模拟器）；真机去掉 --mock，见 docs/APP.md
 .venv/bin/python tools/calibrate_camera.py servo|rotate|detect   # 巡检标定（需控制台服务在跑）

@@ -99,7 +99,10 @@ Reset 键重启。
 ## 6. 踩坑清单
 1. 摄像头与 USB 共用串口 → 上传前必拔线。
 2. `~/Documents` 若被云同步，arduino-cli 读库头文件会超时 → 库放仓库内（`arduino-libs/`），编译用 `--library` 指定。
-3. `arduino-cli` 每次启动要加载 ESP32 平台，约 100 秒，属正常，命令放后台跑。
+   光这样还不够：arduino-cli 启动时仍会扫 `~/Documents/Arduino/libraries`，那里的文件是 iCloud 占位（`dataless`）时，
+   连着小车热点没外网就一直卡住（2026-12-06 卡 8 分钟）。`build_firmware.sh` 现在把 `ARDUINO_DIRECTORIES_USER` 指到构建目录里的空文件夹，
+   编译 3.8 s、编译 + 上传 16.5 s。
+3. `arduino-cli` 每次启动要加载 ESP32 平台，约 100 秒，属正常，命令放后台跑（12-06 起不扫 Documents 后实测只要几秒）。
 4. 官方库版本：PWM Servo Driver 3.0.2、IRremote 4.3.1、BusIO 1.16.0、NeoPixel 1.12.2；其他版本未验证。
 5. 摄像头热点无外网 → 演示全程本地运行，不依赖云端。
 6. 舵机靠电池供电：只插 USB、电池开关没开时舵机不动（2026-11-23 实测）。

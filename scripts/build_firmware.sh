@@ -8,6 +8,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKETCH="$ROOT/firmware/car_wifi_control"
 BUILD="${TMPDIR:-/tmp}/search_car_firmware_build"
 
+# 不扫 ~/Documents/Arduino/libraries：Documents 开了 iCloud 时那里的文件可能只是占位，
+# 连着小车热点（没外网）下不下来，arduino-cli 会一直卡在读它（12-06 卡了 8 分钟）。固件只用 arduino-libs/。
+export ARDUINO_DIRECTORIES_USER="${ARDUINO_DIRECTORIES_USER:-$BUILD/user}"
+mkdir -p "$ARDUINO_DIRECTORIES_USER"
+
 args=(compile -b arduino:avr:uno --build-path "$BUILD")
 for lib in "$ROOT"/arduino-libs/*/; do
   args+=(--library "${lib%/}")
