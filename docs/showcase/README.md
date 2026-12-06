@@ -4,9 +4,10 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| [Search-Car-Showcase.html](Search-Car-Showcase.html) | 完整版。先讲 CV 的四轮实验、技术栈和逐帧复核，再讲运动控制、实车录像及 3D 仿真 |
+| [Search-Car-Showcase.html](Search-Car-Showcase.html) | 完整版。依次讲项目背景、计算机视觉和动作控制，含团队分工、实车录像、逐帧复核和 3D 仿真 |
 | [Computer-Vision.html](Computer-Vision.html) | CV 独立版，适合单独讲解视觉部分 |
-| [AURORA-X-Preview.jpg](AURORA-X-Preview.jpg) | 最终封面预览 |
+| [AURORA-X-Preview.jpg](AURORA-X-Preview.jpg) | 三个人偶的封面入口 |
+| [Project-Background-Preview.jpg](Project-Background-Preview.jpg) | 项目背景中的烟尘遮挡示意图 |
 
 在已有的本地仓库内执行以下命令即可拉取展示分支。
 
@@ -17,4 +18,8 @@ git switch --track origin/html
 
 如果本地已有 `html` 分支，用 `git switch html` 和 `git pull --ff-only origin html` 更新。切换后，在文件管理器打开 `docs/showcase/Search-Car-Showcase.html`。从 GitHub 网页也可以下载 HTML 后用 Chrome 打开。
 
-完整页的三个封面人偶通往 Computer Vision、Motion Control 和 Film Archive。按 **F** 进入演示模式，**← / →** 切换章节，**P** 开启计时。
+三个封面人偶从左到右进入 **Project Background**、**Computer Vision** 和 **Motion Control**。影片库仍可从顶部的 **Film Archive** 打开。
+
+背景章按小组终稿的 7 页顺序编排。点击底部进度条可直接跳转，前 6 页的 **Notes & sources** 可查看原讲者备注和出处。外部参考链接需要联网，其中两处团队素材库链接需对应账户权限。现场演示的图片和影片已内嵌，可离线打开。
+
+按 **F** 进入演示模式，**← / →** 切换章节，**P** 开启计时。
