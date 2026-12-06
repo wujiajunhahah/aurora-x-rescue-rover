@@ -9,6 +9,14 @@
     [/(cruise \(firmware avoids obstacles\)|drive straight) ~([\d.]+) m, camera sweeping/,
       (_, how, m) => `${how === 'drive straight' ? '直走' : '避障巡航'}（最多约 ${m} m），摄像头边走边扫`],
     [/stopped by the console \(e-stop \/ WiFi lost\)/, '控制台停下了（急停 / WiFi 断了）'],
+    [/taken over \(manual \/ stop \/ e-stop\)/, '被接管（手动操作 / 停止 / 急停），自动任务结束'],
+    [/stopped by the console: /, '控制台全停：'],
+    [/camera lost for (\d+) s/, '画面断了 $1 秒：看不见就不走，停车结束'],
+    [/all tasks stopped: /, '全部停止：'],
+    [/Manual override/, '人工接管'],
+    [/Stopped by user/, '用户按了停止'],
+    [/Mode switch/, '切换模式'],
+    [/Emergency stop/, '急停'],
     [/target seen while moving \((\d+) frames, conf ([\d.]+)\) -> stop and scan here/, '走的途中 $1 帧认出（置信度 $2）→ 停下在这里确认'],
     [/not confirmed here \((.*)\) -> cruise on/, '这里没确认住（$1）→ 接着巡航'],
     [/picture unchanged at 2 views -> asked the firmware to avoid/, '画面两个角度都没变 → 让固件马上避障'],
@@ -16,6 +24,7 @@
     [/done: (\S+)\s*(.*)$/, (_, r, why) => `结束：${window.zhResult(r)}${why ? '（' + why + '）' : ''}`],
     [/^patrol: /, '巡检：'],
     [/time up/, '时间到'],
+    [/^stopped$/, '按了停止'],
     [/\b(SCAN|TURN|CONFIRM|PROBE|ALIGN|LOCKED|APPROACH|ARRIVED|NOT_FOUND|ABORTED): /,
       (_, p) => ({ SCAN: '扫描', TURN: '转身', CONFIRM: '确认', PROBE: '转向检查', ALIGN: '对准', LOCKED: '已对准',
         APPROACH: '靠近', ARRIVED: '到达', NOT_FOUND: '没找到', ABORTED: '中止' }[p] + '：')],
@@ -81,16 +90,24 @@
     [/Lost it: looking where it was last seen, view (\d+)\/(\d+)/, '跟丢了：在最后看到的方向附近找，视点 $1/$2'],
     // 车
     [/Car did not seem to turn/, '车身好像没转'],
+    [/Commands are not reaching the car \(WiFi lost\?\)/, '指令发不到小车（WiFi 断了？）'],
     [/Commands are not reaching the car/, '指令发不到小车'],
   ];
   window.zh = (msg) => R.reduce((s, [re, to]) => s.replace(re, to), String(msg ?? ''));
-  const STAGE = { 0: '只巡航', 1: '原地找', 2: '走着找', 3: '避障找' };
+  const STAGE = { 0: '避障巡航', 1: '原地找', 2: '走着找', 3: '避障找' };
   window.zhStage = (n) => STAGE[n] || '?';
   const RESULT = { ARRIVED: '到达', LOCKED: '已对准', NOT_FOUND: '没找到', ABORTED: '中止', STOPPED: '已停止',
     INTERRUPTED: '被打断', stopped: '已停止' };
   window.zhResult = (r) => RESULT[r] || RESULT[String(r).toUpperCase()] || r;
+  const PHASE = { IDLE: '空闲', SCAN: '原地扫一圈', TURN: '转身', CONFIRM: '确认', PROBE: '转向检查', ALIGN: '对准',
+    LOCKED: '已对准', APPROACH: '靠近', MOVE: '去下一个地方', CRUISE: '避障巡航',
+    ARRIVED: '到达', NOT_FOUND: '没找到', ABORTED: '中止', STOPPED: '已停止' };
+  window.zhPhase = (p) => PHASE[p] || window.zhResult(p);
   // 后端拒绝时的原因
   const ERR = { 'detector not ready': '检测模型还在加载', 'emergency stop is active': '先解除急停',
-    'search runner not available': '这个控制台没开找人偶功能' };
+    'search runner not available': '这个控制台没开找人偶功能',
+    'another task is running': '已经有任务在跑：先按停止（或 Esc）', 'already running': '上一轮还在收尾，稍等再点',
+    'no video': '摄像头没有画面：看不见就不走', 'taken over': '已被人工接管',
+    'stop the patrol first': '先停掉正在跑的巡检' };
   window.zhError = (e) => ERR[e] || e;
 })();

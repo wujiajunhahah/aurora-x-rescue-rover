@@ -105,6 +105,8 @@ def test_touching_the_stick_takes_over_the_avoid_cruise(console):
     assert set(samples[2:]) == {Motion.BACKWARD}  # 找人偶收尾时没有插进一条停车
     assert c.finished() and app.override_seq == seq + 1
     assert app.actuator.last_signal == "stopped"
+    assert c.runner.last["reason"] == "stopped by the console: Manual override"  # 记录说清为什么停
+    assert not c.runner.last["failed"]
     assert c.post("/api/release")[1]["ok"]
     assert c.wait(lambda: app.world.motion == Motion.STOP, 1)
 
@@ -118,6 +120,7 @@ def test_estop_stops_search_latches_and_lights_amber(console):
     assert app.actuator.last_signal == "stopped"
     assert c.wait(lambda: app.world.motion == Motion.STOP and not app.world.cruise, 1)
     assert c.finished()
+    assert c.runner.last["reason"] == "stopped by the console: Emergency stop"
     assert not c.post("/api/hold", {"motion": "forward"})[1]["ok"]
     code, r = c.post("/api/roam", {"action": "start", "stage": 0})
     assert code == 409 and r["error"] == "emergency stop is active"
@@ -136,6 +139,9 @@ def test_stop_button_stops_the_search_and_turns_the_light_off(console):
     assert app.actuator.last_signal == "off"
     assert c.finished()
     assert app.actuator.last_signal == "off" and app.world.light == "off"
+    # 阶段 1 先察觉巡检被停（ABORTED）还是先察觉令牌作废看时机；原因都是控制台的那句，不算失败
+    assert c.runner.last["reason"] == "stopped by the console: Stopped by user"
+    assert not c.runner.last["failed"]
 
 
 def test_one_task_at_a_time_and_a_page_release_does_not_stop_it(console):
@@ -213,6 +219,7 @@ def test_frozen_video_ends_the_round(console):
     assert app.ctl.cruise_speed == 0 and app.actuator.last_signal == "stopped"
     st = c.runner.status()
     assert not st["error"] and any("camera lost" in e for e in st["events"]), st
+    assert st["failed"] and "camera lost" in st["reason"]  # 网页「现在」显示琥珀色和原因
     code, r = c.post("/api/roam", {"action": "start", "stage": 0})
     assert code == 409 and r["error"] == "no video"
 
@@ -256,3 +263,15 @@ def test_the_same_light_is_not_resent_right_away():
     assert len(ctl.sent) == 4 and act.last_signal == "found"
     act.resend_signal()
     assert len(ctl.sent) == 4
+
+
+def test_a_frame_that_just_arrived_counts_as_video():
+    """画面年龄刚好四舍五入成 0.0 s 时，原来被当成「断了」（网页闪「画面断了」、开始被拒）。"""
+    app = App("192.168.4.1", mock=True, detector="none")
+    app.reader.connected = True
+    app.hub.updated_at = time.monotonic()  # 刚到一帧
+    assert app.hub.age() == 0.0 and app.video_ok
+    app.hub.updated_at -= 3.5
+    assert not app.video_ok
+    app.hub.updated_at = 0.0  # 从没来过画面
+    assert not app.video_ok

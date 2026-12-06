@@ -168,7 +168,8 @@ class App:
         self._token_seq = 0
         self.auto_token: int | None = None
         self.auto_who = ""
-        self.override_seq = 0  # 人工接管 / 全部停止的次数（网页显示用）
+        self.override_seq = 0  # 人工接管 / 全部停止 / 急停的次数（网页据此弹提示）
+        self.stop_reason = ""  # 最近一次全停的原因（英文，网页 zh.js 翻译）
         self.roam_runner = None  # 网页「检索 / 避障」的后台任务（server.py 装上；测试里可以没有）
         self._link_lost = False  # 这次断联已经全停过
 
@@ -404,7 +405,7 @@ class App:
         """
         with self.auto_lock:
             self.auto_token, self.auto_who = None, ""
-            self.override_seq += 1
+            self.override_seq, self.stop_reason = self.override_seq + 1, reason
         if self.roam_runner is not None:
             self.roam_runner.stop()
         self.cancel_calibration()
@@ -430,7 +431,7 @@ class App:
         self.ctl.estop()
         with self.auto_lock:
             self.auto_token, self.auto_who = None, ""
-            self.override_seq += 1
+            self.override_seq, self.stop_reason = self.override_seq + 1, "Emergency stop"
         if self.roam_runner is not None:
             self.roam_runner.stop()
         self.cancel_calibration()
@@ -443,8 +444,9 @@ class App:
 
     @property
     def video_ok(self) -> bool:
-        """摄像头连着、3 s 内来过新画面。"""
-        return bool(self.reader.connected) and (self.hub.age() or 99) < 3
+        """摄像头连着、3 s 内来过新画面。（age 刚好是 0.0 也算有画面：别写成 `age or 99`）"""
+        age = self.hub.age()
+        return bool(self.reader.connected) and age is not None and age < 3
 
     def manual_override(self) -> None:
         """旧名字（兼容）：等于 manual_input()。"""
@@ -477,6 +479,7 @@ class App:
                 "token": self.auto_token,
                 "who": self.auto_who,
                 "override": self.override_seq,
+                "reason": self.stop_reason,
                 "active": self.automation_active,
             },
             "recording": {

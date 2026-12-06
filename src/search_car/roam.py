@@ -76,6 +76,7 @@ class RoamResult:
     frames: int = 0
     video: str | None = None
     stop_reason: str = ""
+    failed: bool = False  # 自己结束、没到达（没找到 / 时间到 / 画面断了 / 出错，灯琥珀色）；避障巡航到点、被停、被接管不算
     events: list[str] = field(default_factory=list)
 
 
@@ -90,6 +91,7 @@ class Roam:
         self._last_save = -1.0
         self.token: int | None = None  # 控制台发的自动任务令牌（旧控制台没有 = None）
         self.finished = False  # run() 进入收尾以后为 True
+        self._override0: int | None = None  # 开始时控制台的全停计数：这一轮里它变了 = 控制台全停过
         self._lost_since: float | None = None  # 画面从什么时候断的
 
     # ---------- 给网页 / 终端 ----------
@@ -107,12 +109,16 @@ class Roam:
             "stage": self.cfg.stage,
             "stage_name": STAGES.get(self.cfg.stage, "?"),
             "phase": self.phase,
-            "t": round(time.monotonic() - self._t0, 1) if self._t0 else 0.0,
+            # 跑完了显示这一轮的总时长，不再往上数
+            "t": (r.seconds or round(time.monotonic() - self._t0, 1)) if self._t0 else 0.0,
             "found_s": r.found_s,
             "stations": r.stations,
             "turns": r.turns,
             "handoffs": r.handoffs,
+            "avoid_requests": r.avoid_requests,
             "result": r.result,
+            "reason": r.stop_reason,
+            "failed": r.failed,
             "video": r.video,
             "events": r.events[-12:],
         }
@@ -125,25 +131,33 @@ class Roam:
             self.frames_dir.mkdir(parents=True, exist_ok=True)
         got = api(self.base, "/api/auto", {"action": "begin", "who": f"stage {self.cfg.stage}"})
         self.token = got.get("token") if isinstance(got, dict) else None
+        self._override0 = got.get("override") if isinstance(got, dict) else None
         if self.cfg.record:
             r.video = api(self.base, "/api/record", {"on": True}).get("file")
             self._log(f"recording {r.video}")
         self._log(f"stage {self.cfg.stage}: {STAGES.get(self.cfg.stage, '?')}")
-        taken = failed = False
+        taken = False
         try:
             self._mission()
         except TakenOver:
             taken = True
-            r.stop_reason = r.stop_reason or "taken over (manual / stop / e-stop)"
         except RoamAbort as exc:
-            failed = True
+            r.failed = True
             r.stop_reason = str(exc)
             self._log(r.stop_reason)
         except Exception:
-            failed = True
+            r.failed = True
             raise
         finally:
             self.finished = True
+            if taken or self._halt.is_set():
+                # 控制台全停的（按了停止 / 人工接管 / 急停 / 断网 / 换模式）：先察觉令牌作废还是先察觉叫停
+                # 看时机，原因统一问控制台，记录和网页才说得清为什么停
+                why = self._console_reason()
+                if why:
+                    r.stop_reason = f"stopped by the console: {why}"
+                elif taken:
+                    r.stop_reason = r.stop_reason or "taken over (manual / stop / e-stop)"
             # 收尾指令也带令牌：令牌已作废（被接管 / 停止 / 急停）时控制台已经替它停过车，
             # 会忽略这几条，不会打断人的手动操作或新开的任务
             self._quiet("/api/patrol", {"action": "stop"})
@@ -152,9 +166,10 @@ class Roam:
             if r.video:
                 self._quiet("/api/record", {"on": False})
             if not taken and not self._halt.is_set() and r.result != "ARRIVED":
-                # 自己结束的：避障巡航到点 → 灭；没找到 / 画面断了 / 出错 → 琥珀色 + 一声低音。
+                # 自己结束的：避障巡航到点 → 灭；没找到 / 时间到 / 画面断了 / 出错 → 琥珀色 + 一声低音（算失败）。
                 # 被接管 / 停止 / 急停的不管：控制台已经设好灯了
-                self._light("off" if self.cfg.stage == 0 and not failed else "stopped")
+                r.failed = r.failed or self.cfg.stage != 0
+                self._light("stopped" if r.failed else "off")
             self._quiet("/api/auto", {"action": "end"})
             r.seconds = round(time.monotonic() - self._t0, 1)
             self.phase = r.result or "STOPPED"
@@ -362,6 +377,19 @@ class Roam:
         if self.token is not None and auto is not None and auto.get("token") != self.token:
             raise TakenOver()  # 别人接管了：不等下一条指令被拒，马上停
         return st
+
+    def _console_reason(self) -> str | None:
+        """这一轮里控制台全停过（按了停止 / 人工接管 / 急停 / 指令发不到小车 / 换模式）就返回它记的原因。
+        没全停过（终端 Ctrl-C、别的任务接管）或旧控制台没有计数：None，别拿上一次的原因冒充。"""
+        if self._override0 is None:
+            return None
+        try:
+            auto = api(self.base, "/api/status").get("auto") or {}
+        except (OSError, ValueError):
+            return None
+        if auto.get("override", 0) <= self._override0:
+            return None
+        return auto.get("reason") or None
 
     def _light(self, pattern: str) -> None:
         self._quiet("/api/signal", {"pattern": pattern})

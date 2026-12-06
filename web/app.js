@@ -4,7 +4,9 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const SERVO_MIN = 35, SERVO_MAX = 145, DEAD = 0.35, HEARTBEAT_MS = 140;
   const DET = { loading: '加载中', failed: '加载失败', off: '关', none: '关' };
-  const LIGHT = { search: '搜索', found: '发现', approach: '靠近', arrived: '到达', stopped: '停止', off: '关' };
+  // 车上的灯（和固件灯语一一对应，docs/SIGNALS.md）
+  const LIGHT = { off: '灭', search: '蓝色呼吸', found: '黄灯 · 发现', approach: '青色 · 靠近', arrived: '红蓝 → 绿 · 到达', stopped: '琥珀色 · 停' };
+  const MODES = ['manual', 'search', 'avoid'], MODE_NAME = { manual: '遥控', search: '检索', avoid: '避障' };
 
   // ---------- 设置 ----------
   const store = {
@@ -115,17 +117,32 @@
   // ---------- 键盘（电脑上调试） ----------
   const keys = new Set();
   const KEYMAP = { w: 'forward', s: 'backward', a: 'left', d: 'right', q: 'rotate_left', e: 'rotate_right' };
+  // 1/2/3 换模式 · Enter 开始/停止 · Esc 全部停止 · 空格 急停；自动任务中按开车键 / ↑↓ = 人工接管（界面切到遥控）
   addEventListener('keydown', (e) => {
-    if (e.repeat || e.target.matches('input,textarea')) return;
+    if (e.target.matches('input,textarea,select')) return;
     const k = e.key.toLowerCase();
-    if (KEYMAP[k]) { keys.add(k); intent.keys = KEYMAP[[...keys].pop()]; paintArrows(); }
-    else if (k === ' ') { e.preventDefault(); toggleEstop(); }
-    else if (k === 'arrowup') stepServo(+5); else if (k === 'arrowdown') stepServo(-5);
-    else if (k === 'escape') releaseAll();
+    if (k === ' ') {  // 焦点在按钮上时空格会「点」那个按钮：先拿掉焦点，只当急停
+      e.preventDefault();
+      if (!e.repeat) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); toggleEstop(); }
+      return;
+    }
+    if (e.repeat) return;
+    if (KEYMAP[k]) {
+      if (mode !== 'manual') setMode('manual', true);  // 不先停：让服务端按「人工接管」全停（灯琥珀色）
+      // 马上发，不等下一拍心跳：轻点一下（< 140 ms）也要让服务端收到、算人工接管，不然界面切了遥控、车还在自动跑
+      keys.add(k); intent.keys = KEYMAP[[...keys].pop()]; paintArrows(); tick();
+    } else if (k === 'arrowup' || k === 'arrowdown') {
+      e.preventDefault();
+      if (mode !== 'manual') setMode('manual', true);
+      stepServo(k === 'arrowup' ? +5 : -5);
+    } else if (k === '1' || k === '2' || k === '3') setMode(MODES[+k - 1]);
+    else if (k === 'enter' && mode !== 'manual') { e.preventDefault(); $('#btnGo').click(); }
+    else if (k === 'escape') stopAll();
   });
+  addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
   addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase();
-    if (KEYMAP[k]) { keys.delete(k); intent.keys = keys.size ? KEYMAP[[...keys].pop()] : null; paintArrows(); }
+    if (KEYMAP[k]) { keys.delete(k); intent.keys = keys.size ? KEYMAP[[...keys].pop()] : null; paintArrows(); tick(); }  // 松手马上停
   });
 
   // ---------- 脉冲（小步） ----------
@@ -149,6 +166,7 @@
     else { $('#banner').className = ''; await post('/api/reset'); }
   }
   $('#estop').addEventListener('click', toggleEstop);
+  function stopAll() { releaseAll(); post('/api/stop_all', { reason: 'Stopped by user' }); buzz(20); }
 
   // ---------- 摄像头舵机 ----------
   let angle = 90, servoTimer = 0, servoDirty = false, servoCenter = 90;  // 中心以服务端配置为准
@@ -183,7 +201,7 @@
   track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) fromTrack(e); });
   // 在画面上左右拖动也能转摄像头
   const view = $('#view'); let drag = null;
-  view.addEventListener('pointerdown', (e) => { if (mode === 'auto' || e.target.closest('#top,.camctl,#recTag')) return; drag = { id: e.pointerId, x: e.clientX, a: angle }; view.setPointerCapture(e.pointerId); });
+  view.addEventListener('pointerdown', (e) => { if (mode !== 'manual') return; drag = { id: e.pointerId, x: e.clientX, a: angle }; view.setPointerCapture(e.pointerId); });
   view.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) setAngle(drag.a + ((e.clientX - drag.x) / view.clientWidth) * 110 * dirSign()); });
   ['pointerup', 'pointercancel'].forEach((t) => view.addEventListener(t, () => (drag = null)));
 
@@ -199,11 +217,12 @@
   }));
 
   $('#setInvert').checked = settings.invert; $('#setLeft').checked = settings.left; $('#setHaptic').checked = settings.haptic;
-  const applyLayout = () => { $('#padLeft').style.order = settings.left ? 3 : 1; $('#padRight').style.order = settings.left ? 1 : 3; };
+  // 左手：两个摇杆换边（摇杆按 grid-area 摆，换 order 没用）
+  const applyLayout = () => $('#app').classList.toggle('lefty', settings.left);
   $('#setInvert').onchange = (e) => { settings.invert = e.target.checked; store.set('invert', settings.invert); };
   $('#setLeft').onchange = (e) => { settings.left = e.target.checked; store.set('left', settings.left); applyLayout(); };
   $('#setHaptic').onchange = (e) => { settings.haptic = e.target.checked; store.set('haptic', settings.haptic); };
-  $('.mid').style.order = 2; applyLayout();
+  applyLayout();
 
   // ---------- 抓拍与录制 ----------
   $('#btnSnap').onclick = async () => {
@@ -219,18 +238,25 @@
   img.addEventListener('error', () => setTimeout(loadStream, 1500));
   loadStream();
 
-  // ---------- 巡检模式 ----------
-  let mode = 'manual', patrolActive = false;
+  // ---------- 三种模式：遥控 / 检索 / 避障 ----------
+  // 换模式先停当前任务（灯灭）；quiet：只换界面（键盘开车时由服务端判人工接管）
+  let mode = 'manual', last = null;
   const ACTIVE = ['SCAN', 'CONFIRM', 'PROBE', 'ALIGN', 'TURN', 'APPROACH'];
-  function setMode(m) {
+  function setMode(m, quiet) {
     if (m === mode) return;
-    if (m === 'manual' && patrolActive) post('/api/patrol', { action: 'stop' });
+    if (!quiet && last && (last.auto.active || (last.roam && last.roam.running) || last.signal.last !== 'off')) {
+      post('/api/stop_all', { reason: 'Mode switch' });
+    }
     mode = m; releaseAll();
-    $('#app').classList.toggle('auto', m === 'auto');
-    $('#autoPanel').hidden = m !== 'auto';
-    $$('#top .seg button').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    $('#app').classList.toggle('auto', m !== 'manual');
+    $('#searchPanel').hidden = m !== 'search';
+    $('#avoidPanel').hidden = m !== 'avoid';
+    $$('#modes button').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    dispatchEvent(new CustomEvent('car:mode', { detail: m }));
+    if (last) paintActivity(last);
   }
-  $$('#top .seg button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  $$('#modes button').forEach((b) => (b.onclick = () => { setMode(b.dataset.mode); buzz(10); }));
+  window.carUI = { post, banner, buzz, mode: () => mode };
   // 开车前检查：车轮方向要人眼看（架空后点按钮，各转 0.2 s）
   $$('#preflight [data-pulse]').forEach((b) => (b.onclick = () => { post('/api/pulse', { motion: b.dataset.pulse, ms: 200 }); buzz(15); }));
   $('#btnCal').onclick = async () => {
@@ -257,13 +283,6 @@
     $('#btnCal').disabled = C.state === 'running';
   }
 
-  $('#btnPatrol').onclick = async () => {
-    const r = await post('/api/patrol', patrolActive ? { action: 'stop' } : { action: 'start', calibrate: false });
-    if (r && r.ok === false) banner(window.zhError(r.error), 'bad', 5000);
-    else if (r && r.calibrating) banner('先标定（摄像头，再小转几下），完了自动开始巡检。', 'info', 5000);
-    buzz(20);
-  };
-
   // 覆盖环：24 格，越亮表示这个方向看得越充分
   const BINS = 24, ring = $('#covBins');
   const polar = (a, r) => [60 + r * Math.sin(a * Math.PI / 180), 60 - r * Math.cos(a * Math.PI / 180)].map((v) => v.toFixed(2)).join(' ');
@@ -274,9 +293,7 @@
     el.setAttribute('fill', 'rgba(255,255,255,.08)');
     ring.appendChild(el);
   }
-  function paintPatrol(P, det, C) {
-    const calibrating = C && C.state === 'running' && C.then_patrol;
-    patrolActive = ACTIVE.includes(P.phase) || calibrating;
+  function paintPatrol(P, det) {
     const order = ['SCAN', 'CONFIRM', 'ALIGN', 'APPROACH', 'ARRIVED'];
     const cur = P.phase === 'TURN' ? 'SCAN' : ['LOCKED', 'PROBE'].includes(P.phase) ? 'ALIGN' : P.phase, ci = order.indexOf(cur);
     $$('#phases span').forEach((el) => {
@@ -285,14 +302,9 @@
       el.classList.toggle('done', ci > i && ci >= 0);
     });
     const idle = P.phase === 'IDLE';
-    $('#autoMsg').textContent = calibrating ? `巡检前先标定 ${C.step}…` : idle && C && C.blocked ? '没开始：标定时车没动。把轮子放到地上、查电池，再点开始。' : idle ? '就绪。摄像头先扫；确认目标后车身每次最多转 15° 对准，再一小步一小步靠近，每步都重新看。' : window.zh(P.message);
-    $('#aElapsed').textContent = idle ? '–' : P.elapsed + ' s';
-    $('#aSector').textContent = idle ? '–' : `${P.sector + 1} · 视点 ${Math.min(P.viewpoint + 1, P.viewpoints)}/${P.viewpoints}`;
     const covered = P.coverage.filter((x) => x < 0.2).length / P.coverage.length;
     $('#aResidual').textContent = idle ? '–' : Math.round(covered * 100) + '%（一圈）';
     $('#aDet').textContent = det.state === 'ready' ? `${det.ms} ms` : DET[det.state] || det.state;
-    $('#btnPatrol').textContent = patrolActive ? '停止巡检' : ['LOCKED', 'ARRIVED'].includes(P.phase) ? '再巡检一次' : '开始巡检';
-    $('#btnPatrol').classList.toggle('stop', patrolActive);
     [...ring.children].forEach((el, i) => {
       const seen = 1 - P.coverage[i];
       el.setAttribute('fill', idle ? 'rgba(255,255,255,.08)' : `rgba(61,220,151,${(0.1 + 0.75 * seen).toFixed(2)})`);
@@ -317,9 +329,12 @@
     post('/api/signal', { pattern: 'found' });
   };
   function paintLights(sig) {
+    const name = (LIGHT[sig.last] || sig.last) + (sig.muted ? ' · 静音' : '');
     $$('#lightBtns button').forEach((b) => b.classList.toggle('on', b.dataset.light === sig.last));
-    $('#tagLights').textContent = (LIGHT[sig.last] || sig.last) + (sig.muted ? ' · 静音' : '');
-    $('#aLights').textContent = (LIGHT[sig.last] || sig.last) + (sig.muted ? '（静音）' : '');
+    $('#tagLights').textContent = name;
+    const dot = 'ldot ' + sig.last;  // 同样的 class 不重设，动画（到达的红蓝闪）不会每次从头放
+    if ($('#lightDot').className !== dot) $('#lightDot').className = dot;
+    $('#lightText').textContent = name;
     if (document.activeElement !== $('#setSound')) $('#setSound').checked = !sig.muted;
     if (sig.volume && document.activeElement !== $('#setVolume')) { $('#setVolume').value = sig.volume; $('#volVal').textContent = sig.volume; }
   }
@@ -331,7 +346,9 @@
     const now = performance.now();
     if (dets && dets.length) { lastDets = dets; lastDetAt = now; } else if (now - lastDetAt < 700) dets = lastDets;  // 单帧漏检时保留上一帧的框，避免闪烁
     const W = ov.clientWidth, H = ov.clientHeight, dpr = devicePixelRatio || 1;
-    if (ov.width !== Math.round(W * dpr)) { ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr); }
+    // 宽、高都要比：换模式时画面常常只变高（摄像头条出现 / 收起），只比宽会把框拉长、旧的框擦不掉
+    const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+    if (ov.width !== cw || ov.height !== ch) { ov.width = cw; ov.height = ch; }
     og.setTransform(dpr, 0, 0, dpr, 0, 0); og.clearRect(0, 0, W, H);
     const iw = img.naturalWidth || 320, ih = img.naturalHeight || 240, k = Math.min(W / iw, H / ih);
     const dw = iw * k, dh = ih * k, ox = (W - dw) / 2, oy = (H - dh) / 2;
@@ -345,6 +362,34 @@
       og.fillStyle = color; og.fillRect(x, Math.max(0, y - 16), tw, 16);
       og.fillStyle = '#05140c'; og.fillText(label, x + 4, Math.max(12, y - 4));
     }
+  }
+
+  // ---------- 顶上的状态：车在干什么 ----------
+  function paintActivity(s) {
+    const R = s.roam, P = s.patrol, t = R && R.t ? ` · ${Math.round(R.t)} s` : '';
+    let kind = 'idle', text = `${MODE_NAME[mode]} · ${mode === 'manual' ? '空闲' : '待命'}`;
+    if (s.control.estopped) [kind, text] = ['estop', '已急停 · 再按急停解除'];
+    else if (R && R.running && R.active === false) [kind, text] = ['busy', '正在停车收尾…'];
+    else if (R && R.running) {
+      [kind, text] = R.stage === 0 ? ['avoid', `避障巡航中${t}`]
+        : ['search', `检索 · ${window.zhStage(R.stage)} · ${window.zhPhase(R.phase)}${t}`];
+    } else if (s.calibration.state === 'running') [kind, text] = ['busy', `标定中：${s.calibration.step}`];
+    else if (ACTIVE.includes(P.phase)) [kind, text] = ['search', `巡检 · ${window.zhPhase(P.phase)}`];
+    else if (s.control.cruise) [kind, text] = ['avoid', '巡航中'];
+    // 到达：车灯还亮着到达灯才算（换模式 / 全停以后灯灭了，就回到空闲）
+    else if (P.phase === 'ARRIVED' && s.signal && s.signal.last === 'arrived') [kind, text] = ['done', `到达 · ${MODE_NAME[mode]}`];
+    $('#activity').dataset.kind = kind;
+    $('#activityText').textContent = text;
+  }
+  // 自动任务被全停（人工接管、断网、别的页面按了停止）：弹一句说清楚
+  let seenOverride = null;
+  function paintOverride(A) {
+    if (seenOverride !== null && A.override > seenOverride) {
+      if (A.reason === 'Manual override') banner('人工接管：自动任务已全停，灯琥珀色。', 'bad', 3500);
+      else if (/not reaching/.test(A.reason)) banner('指令发不到小车（WiFi 断了？），自动任务已全停。', 'bad', 6000);
+      else if (A.reason === 'Stopped by user') banner('已全部停止。', 'info', 1500);
+    }
+    seenOverride = A.override;
   }
 
   // ---------- 状态轮询 ----------
@@ -406,11 +451,16 @@
 
     // 链路异常提示（只在真机且有指令发送失败时）
     if (!s.mock && L.ok === false && !estopped) banner('连不上小车：查热点，确认电脑没跳回别的 WiFi。', 'bad', 2500);
-    paintPatrol(s.patrol, s.detector, s.calibration);
+    if (!last && s.roam && s.roam.running) setMode(s.roam.stage === 0 ? 'avoid' : 'search', true);  // 打开页面时任务已经在跑
+    last = s;
+    paintActivity(s);
+    if (s.auto) paintOverride(s.auto);
+    paintPatrol(s.patrol, s.detector);
     paintPreflight(s);
     if (s.signal) paintLights(s.signal);
     drawOverlay(s.detector.detections, s.patrol.phase);
     $('#logBox').textContent = s.log.length ? s.log.map((x) => `${fmtT(x.t)}  ${x.msg}`).reverse().join('\n') : '还没有指令。';
+    dispatchEvent(new CustomEvent('car:status', { detail: s }));  // 检索 / 避障面板（roam.js）用同一份状态
   }
   setInterval(poll, 300); poll(); paintServo(); paintEstop();
 })();

@@ -75,14 +75,17 @@ class RoamRunner:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "events.txt").write_text("\n".join(r.events))
         self.rounds += 1
+        last = {
+            "result": r.result,
+            "seconds": r.seconds,
+            "found_s": r.found_s,
+            "video": r.video,
+            "stage": roam.cfg.stage,
+            "reason": r.stop_reason,
+            "failed": r.failed,
+        }
         if not self.log:
-            self.last = {
-                "n": None,
-                "result": r.result,
-                "seconds": r.seconds,
-                "found_s": r.found_s,
-                "video": r.video,
-            }
+            self.last = {"n": None, **last}
             return
         n = explog.record(
             "web console",
@@ -98,10 +101,4 @@ class RoamRunner:
             stations=r.stations,
             handoffs=r.handoffs,
         )
-        self.last = {
-            "n": n,
-            "result": r.result,
-            "seconds": r.seconds,
-            "found_s": r.found_s,
-            "video": r.video,
-        }
+        self.last = {"n": n, **last}

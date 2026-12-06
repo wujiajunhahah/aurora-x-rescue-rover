@@ -201,7 +201,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/auto":  # 自动任务领 / 还令牌（roam.py 用）
             if body.get("action") == "begin":
                 token = self.app.begin_auto(str(body.get("who", "")))
-                return self._json({"ok": True, "token": token})
+                # override：现在的全停计数，这一轮结束时比一比就知道是不是控制台停的
+                return self._json({"ok": True, "token": token, "override": self.app.override_seq})
             self.app.end_auto(body.get("token"))
             return self._json({"ok": True})
         if path == "/api/servo":

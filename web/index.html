@@ -13,38 +13,43 @@
 </head>
 <body>
 <div id="app">
+  <header id="top">
+    <div class="seg" id="modes" role="tablist" aria-label="模式（键盘 1 / 2 / 3）">
+      <button class="on" data-mode="manual" role="tab" aria-selected="true" title="键盘 1">遥控</button>
+      <button data-mode="search" role="tab" aria-selected="false" title="键盘 2">检索</button>
+      <button data-mode="avoid" role="tab" aria-selected="false" title="键盘 3">避障</button>
+    </div>
+    <button class="icon" id="btnSheet" aria-label="传感器和工具">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+    </button>
+  </header>
+
   <section id="view">
     <img id="video" alt="摄像头画面" draggable="false">
     <div id="novideo"><b>没有画面</b><span id="novideoWhy">等摄像头画面…</span></div>
     <canvas id="overlay" aria-hidden="true"></canvas>
     <div id="reticle" aria-hidden="true"></div>
-
-    <header id="top">
-      <div class="chips">
-        <span class="chip" id="chipLink"><i class="dot"></i><span>小车</span><em id="linkText">–</em></span>
-        <span class="chip" id="chipStream"><i class="dot"></i><span>画面</span><em id="streamText">–</em></span>
-        <span class="chip warn" id="chipMock" hidden>模拟器</span>
-      </div>
-      <div class="seg" role="tablist" aria-label="模式">
-        <button class="on" data-mode="manual" role="tab" aria-selected="true">手动</button>
-        <button data-mode="auto" role="tab" aria-selected="false">自动</button>
-      </div>
-      <button class="icon" id="btnSheet" aria-label="传感器和工具">
-        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
-      </button>
-    </header>
-
     <div id="banner" role="status"></div>
-    <div class="camctl" id="camctl" aria-label="摄像头舵机">
-      <button class="mini" id="camDown" aria-label="摄像头左转">◀</button>
-      <div class="track" id="camTrack"><div class="fill"></div><div class="thumb"></div></div>
-      <button class="mini" id="camUp" aria-label="摄像头右转">▶</button>
-      <span class="ang"><b id="camAngle">90°</b><small>摄像头</small></span>
-      <button class="mini wide" id="camCenter">回中</button>
-      <button class="mini wide" id="camSetCenter" title="先用滑块把摄像头调到正对车头，再点这里（立即保存）">设为中心</button>
-    </div>
-    <div id="recTag" hidden><i></i><span id="recTime">00:00</span></div>
   </section>
+
+  <!-- 车在干什么 · 车上的灯 · 链路 · 画面 · 录像（竖屏在画面下面，横屏浮在画面上） -->
+  <div id="statusRow">
+    <span class="pill" id="activity" data-kind="idle"><i class="dot"></i><b id="activityText">遥控 · 空闲</b></span>
+    <span class="chip" id="chipLight" title="车上现在的灯"><i class="ldot" id="lightDot"></i><span>车灯</span><em id="lightText">灭</em></span>
+    <span class="chip" id="chipLink"><i class="dot"></i><span>小车</span><em id="linkText">–</em></span>
+    <span class="chip" id="chipStream"><i class="dot"></i><span>画面</span><em id="streamText">–</em></span>
+    <span class="chip warn" id="chipMock" hidden>模拟器</span>
+    <span class="chip rec" id="recTag" hidden><i></i><em id="recTime">00:00</em></span>
+  </div>
+
+  <div class="camctl" id="camctl" aria-label="摄像头舵机">
+    <button class="mini" id="camDown" aria-label="摄像头左转">◀</button>
+    <div class="track" id="camTrack"><div class="fill"></div><div class="thumb"></div></div>
+    <button class="mini" id="camUp" aria-label="摄像头右转">▶</button>
+    <span class="ang"><b id="camAngle">90°</b><small>摄像头</small></span>
+    <button class="mini wide" id="camCenter">回中</button>
+    <button class="mini wide" id="camSetCenter" title="先用滑块把摄像头调到正对车头，再点这里（立即保存）">设为中心</button>
+  </div>
 
   <section id="controls">
     <div class="pad" id="padLeft">
@@ -56,7 +61,8 @@
     </div>
 
     <div class="mid">
-      <button id="estop" aria-pressed="false"><span class="big">停</span><span class="sm" id="estopSub">急停</span></button>
+      <button class="primary" id="btnGo" title="键盘 Enter">开始</button>
+      <button id="estop" aria-pressed="false" title="键盘 空格"><span class="big">停</span><span class="sm" id="estopSub">急停</span></button>
       <div class="nudges">
         <button class="mini" id="nudgeL" aria-label="左转一小步">⟲</button>
         <button class="mini" id="nudgeF" aria-label="前进一小步">▲▲</button>
@@ -64,7 +70,23 @@
       </div>
     </div>
 
-    <div id="autoPanel" class="auto" hidden>
+    <div id="searchPanel" class="auto-panel" hidden>
+      <div class="panel-h"><b>检索：找人偶</b><span class="tag" id="roamTag">空闲</span></div>
+      <div class="seg stages" id="roamStages">
+        <button data-stage="1" class="on">1 · 原地找</button>
+        <button data-stage="2">2 · 走着找</button>
+        <button data-stage="3">3 · 避障找</button>
+      </div>
+      <small class="note" id="roamHint"></small>
+      <div class="roam-opts">
+        <label data-for="23">范围 <input type="number" id="roamArea" min="1" max="5" step="0.5" value="3"> m</label>
+        <label data-for="23">第一段 <input type="number" id="roamLeg" min="0.3" max="1.5" step="0.05" value="0.75"> m</label>
+        <label>最多 <input type="number" id="roamSeconds" min="30" max="900" step="30" value="300"> s</label>
+      </div>
+      <div class="now" id="roamNow" data-state="idle">
+        <b class="now-phase" id="roamPhase">待命</b><span class="now-time" id="roamTime"></span>
+        <p class="now-msg" id="roamMsg">选好阶段，点下面的按钮（或按 Enter）开始。</p>
+      </div>
       <div class="phases" id="phases">
         <span data-p="SCAN">扫描</span><span data-p="CONFIRM">确认</span><span data-p="ALIGN">对准</span><span data-p="APPROACH">靠近</span><span data-p="ARRIVED">到达</span>
       </div>
@@ -76,43 +98,34 @@
           <g id="carIcon"><rect x="53" y="50" width="14" height="20" rx="4" fill="var(--ink)"/><path d="M60 41 L66 50 L54 50 Z" fill="var(--accent)"/></g>
           <circle id="tgtDot" cx="60" cy="10" r="4.5" fill="var(--ok)" hidden/>
         </svg>
-        <div class="auto-info">
-          <p id="autoMsg">准备就绪。</p>
-          <div class="kv">
-            <span>用时</span><b id="aElapsed">–</b>
-            <span>扇区</span><b id="aSector">–</b>
-            <span>已看过</span><b id="aResidual">–</b>
-            <span>检测器</span><b id="aDet">–</b>
-            <span>灯光</span><b id="aLights">–</b>
-          </div>
-          <button class="primary" id="btnPatrol">开始巡检</button>
-          <small class="note">巡检 = 旧的原地扫描（只找不挪窝，空场地用）。找人偶用下面的面板。</small>
-          <div class="roam" id="roamBox">
-            <div class="roam-h"><b>找人偶</b><span class="tag" id="roamTag">空闲</span></div>
-            <div class="seg" id="roamStages">
-              <button data-stage="1" class="on">1 · 原地找</button>
-              <button data-stage="2">2 · 走着找</button>
-              <button data-stage="3">3 · 避障找</button>
-            </div>
-            <small class="note" id="roamHint"></small>
-            <div class="roam-opts">
-              <label data-for="23">范围 <input type="number" id="roamArea" min="1" max="5" step="0.5" value="3"> m</label>
-              <label data-for="23">第一段 <input type="number" id="roamLeg" min="0.3" max="1.5" step="0.05" value="0.75"> m</label>
-              <label>最多 <input type="number" id="roamSeconds" min="30" max="900" step="30" value="300"> s</label>
-            </div>
-            <div class="kv">
-              <span>阶段</span><b id="roamPhase">–</b>
-              <span>用时</span><b id="roamTime">–</b>
-              <span>几秒看到</span><b id="roamSeen">–</b>
-              <span>第几个地方</span><b id="roamSpot">–</b>
-              <span>已跑轮数</span><b id="roamRounds">–</b>
-            </div>
-            <button class="primary" id="btnRoam">开始</button>
-            <small class="note">每轮自动录像、记进实验总表（captures/experiments/LOG.md）。</small>
-            <pre class="roam-log" id="roamLog"></pre>
-          </div>
+        <div class="kv">
+          <span>几秒看到</span><b id="roamSeen">–</b>
+          <span>第几个地方</span><b id="roamSpot">–</b>
+          <span>这一圈看过</span><b id="aResidual">–</b>
+          <span>检测器</span><b id="aDet">–</b>
+          <span>已跑轮数</span><b id="roamRounds">–</b>
         </div>
       </div>
+      <details class="runlog"><summary>运行记录</summary><pre class="roam-log" id="roamLog"></pre></details>
+      <small class="note">每轮自动录像、记进实验总表（captures/experiments/LOG.md）。</small>
+    </div>
+
+    <div id="avoidPanel" class="auto-panel" hidden>
+      <div class="panel-h"><b>避障巡航</b><span class="tag" id="avoidTag">空闲</span></div>
+      <small class="note">固件自己直走，超声波 20 cm 内自己避开；画面两次不变（超声波测不到的东西顶着）就让固件马上避障。不找人偶。场地四周用墙围住。</small>
+      <div class="roam-opts">
+        <label>最多 <input type="number" id="avoidSeconds" min="10" max="900" step="10" value="120"> s</label>
+      </div>
+      <div class="now" id="avoidNow" data-state="idle">
+        <b class="now-phase" id="avoidPhase">待命</b><span class="now-time" id="avoidTime"></span>
+        <p class="now-msg" id="avoidMsg">点下面的按钮（或按 Enter）开始。</p>
+      </div>
+      <div class="kv">
+        <span>让固件避障</span><b id="avoidCount">–</b>
+        <span>已跑轮数</span><b id="avoidRounds">–</b>
+      </div>
+      <details class="runlog"><summary>运行记录</summary><pre class="roam-log" id="avoidLog"></pre></details>
+      <small class="note">每轮自动录像、记进实验总表。</small>
     </div>
 
     <div class="pad" id="padRight">
@@ -122,6 +135,9 @@
       </div>
       <p class="cap">原地转</p>
     </div>
+
+    <p class="keyhint" id="keyHint">键盘：<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 换模式 · <kbd>Enter</kbd> 开始 / 停止 · <kbd>Esc</kbd> 全部停止 ·
+      <kbd>空格</kbd> 急停 · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 开车 · <kbd>Q</kbd><kbd>E</kbd> 原地转 · <kbd>↑</kbd><kbd>↓</kbd> 摄像头（自动任务中按 = 人工接管）</p>
   </section>
 
   <aside id="sheet" aria-hidden="true">
@@ -215,6 +231,8 @@
       <label class="set"><input type="checkbox" id="setHaptic" checked><span>发指令时震动（安卓）</span></label>
       <p class="foot" id="camInfo">–</p>
       <p class="foot">速度由固件固定（75/255）。要精细移动就用小步按钮。</p>
+      <p class="foot"><b>快捷键</b>：1 遥控 · 2 检索 · 3 避障 · Enter 开始 / 停止 · Esc 全部停止 · 空格 急停 / 解除 ·
+        WASD 前后左右 · Q / E 原地转 · ↑ ↓ 摄像头。自动任务进行中按开车键或拖摄像头 = 人工接管（自动任务全停，灯琥珀色）。</p>
     </div>
   </aside>
   <div id="scrim"></div>
