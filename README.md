@@ -8,6 +8,10 @@ Yahboom Roboduino V2 + 固定模糊膜 + OpenCV 增强 + YOLO26n：小车自主 
 
 项目目标、硬件、团队分工、已验证的结果及演示验收顺序见[《项目共识》](docs/项目共识.md)。
 
+## 项目展示
+
+英文桌面演示和 CV 独立版可直接离线打开。见 [AURORA X 展示文件和拉取说明](docs/showcase/README.md)。
+
 ## 先看这里
 | 你是 | 先读 |
 |---|---|
