@@ -126,6 +126,16 @@ const uint8_t VOLUME_DUTY[11] = {0, 1, 2, 4, 7, 10, 15, 20, 30, 40, 50};
 #endif
 unsigned int uPreServoAngle = 0;
 
+// ---- 固件 v4（2026-12-06）：WiFi 模式里同时收红外遥控 ----
+// 原来开机按键二选一（白灯 WiFi / 红灯红外），红外模式下电脑转不了摄像头、停不了车。现在 WiFi 模式也收红外：
+//   方向键按住就走（遥控器按住时约 110 ms 重发一次），松手 IR_HOLD_MS 内停；电源键停车；+ / - 调速度；
+//   4 / 6 转摄像头 15°，5 回 90°。电脑的运动指令（摇杆、自动任务）一到，红外的动作立刻让位。
+// $K0# 关红外（控制台在急停、自动任务进行中时发），$K1# 打开；开机默认打开（WiFi 断了也能用遥控器开回来）。
+#define IR_HOLD_MS 300
+bool bIrEnabled = true;
+unsigned long ulIrUntil = 0;      // 红外按住的动作到这个时刻停（0 = 没有红外动作）
+void pollIR(unsigned long now);
+
 // 定义数据，如数组，标志位等 Define data such as arrays, flag bits, etc
 #define BUFFER_SIZE 20
 volatile uint8_t Rx_Index = 0;
@@ -627,11 +637,18 @@ void parseSerialData(char* dataBuffer) {
         }
         iCruiseSpeed = v;
         iCmdSpeed = v;
+        ulIrUntil = 0;  // v4：电脑接手
         ulLastCmdMs = millis();
       } else if (dataBuffer[0] == 'N') {  // v3：电脑说卡住了：马上避障
         if (iCruiseSpeed && uCruisePhase == 0) bForwardBlocked = true;
       } else if (dataBuffer[0] == 'V') {  // v3：虚拟墙灵敏度（0 关闭）
         iWallDelta = constrain(strtol(dataBuffer + 1, NULL, 10), 0, 1023);
+      } else if (dataBuffer[0] == 'K') {  // v4：红外遥控开关
+        bIrEnabled = strtol(dataBuffer + 1, NULL, 10) != 0;
+        if (!bIrEnabled && ulIrUntil) {
+          uCurCarState = STOP;
+          ulIrUntil = 0;
+        }
       } else if (dataBuffer[0] == 'T') {  // v3：读数打印周期
         long v = strtol(dataBuffer + 1, NULL, 10);
         uReportMs = v <= 0 ? 0 : constrain(v, 50, 5000);
@@ -654,6 +671,7 @@ void parseSerialData(char* dataBuffer) {
       if (ulPulseUntil == 0 && lMs > 0) ulPulseUntil = 1;  // millis 回绕时避免 0 被当成「持续」
       iCmdSpeed = constrain(lSpeed, 0, 255);
       if (uCurCarState != FORWARD) bForwardBlocked = false;
+      ulIrUntil = 0;  // v4：电脑的运动指令优先，红外的动作让位
       ulLastCmdMs = millis();
     }
     memset(Data_Servo, 0, sizeof(Data_Servo));
@@ -707,6 +725,7 @@ void setServoAngle(uint8_t servoPin, int angle) {
 void WiFi_Control() {
   parseSerialData(recData());  // Parse the serial port data after processing
   unsigned long now = millis();
+  pollIR(now);  // v4：WiFi 模式也收红外遥控
   bool moving = uCurCarState >= FORWARD && uCurCarState <= RIGHT_ROTATE;
   // v2：脉冲到时停车
   if (ulPulseUntil && (long)(now - ulPulseUntil) >= 0) {
@@ -780,6 +799,46 @@ void setLightPattern(uint8_t p) {
   uPattern = p;
   ulPatternStart = millis();
   ulLastLightMs = 0;
+}
+
+/**
+ * @brief v4：WiFi 模式下的红外遥控（不阻塞）。按住方向键 = 持续运动并续期，松手 IR_HOLD_MS 后停。
+ */
+void pollIR(unsigned long now) {
+  uint8_t v = getIRValue();  // 关着也要读：把收到的码取走
+  if (v != 0xFF && bIrEnabled) {
+    int m = -1;
+    switch (v) {
+      case CarForward: m = FORWARD; break;
+      case CarBackward: m = BACKWARD; break;
+      case CarLeft: m = LEFT; break;
+      case CarRight: m = RIGHT; break;
+      case CarLeftSpin: m = LEFT_ROTATE; break;
+      case CarRightSpin: m = RIGHT_ROTATE; break;
+      case Power: m = STOP; break;
+      case Add: iCarSpeed = min(iCarSpeed + 15, 255); break;
+      case Sub: iCarSpeed = max(iCarSpeed - 15, 50); break;
+      case Number_4: uCurServoAngle = min(uCurServoAngle + 15, 145U); break;
+      case Number_6: uCurServoAngle = max(uCurServoAngle - 15, 35U); break;
+      case Number_5: uCurServoAngle = 90; break;
+      default: break;
+    }
+    if (m >= 0) {
+      iCruiseSpeed = 0;  // 红外接手：退出巡航和脉冲，用默认速度 iCarSpeed
+      ulPulseUntil = 0;
+      iCmdSpeed = 0;
+      uCurCarState = m;
+      if (m != FORWARD) bForwardBlocked = false;
+      bArrived = false;  // 红外只在没有自动任务时开着（$K）：人开车时解开到达锁定，和网页手动一致（D-054）
+      uArriveCm = 0;
+      ulIrUntil = m == STOP ? 0 : max(now + IR_HOLD_MS, 1UL);
+      ulLastCmdMs = now;  // 按住期间不被看门狗当成「电脑断了」
+    }
+  }
+  if (ulIrUntil && (long)(now - ulIrUntil) >= 0) {
+    uCurCarState = STOP;
+    ulIrUntil = 0;
+  }
 }
 
 /**

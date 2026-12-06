@@ -110,3 +110,8 @@ def encode_report(ms: int) -> str:
     if not 0 <= ms <= 5000:
         raise ValueError(f"report ms out of range: {ms}")
     return f"$T{int(ms)}#"
+
+
+def encode_ir(enabled: bool) -> str:
+    """固件 v4：WiFi 模式里的红外遥控开关。$K1# 打开（开机默认），$K0# 关（急停 / 自动任务中）。"""
+    return f"$K{1 if enabled else 0}#"

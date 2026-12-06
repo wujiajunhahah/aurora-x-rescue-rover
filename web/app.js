@@ -138,6 +138,8 @@
     } else if (k === '1' || k === '2' || k === '3') setMode(MODES[+k - 1]);
     else if (k === 'enter' && mode !== 'manual') { e.preventDefault(); $('#btnGo').click(); }
     else if (k === 'escape') stopAll();
+    else if (k === 'r' && mode === 'manual') $('#vRec').click();
+    else if (k === 'f' && mode === 'manual') $('#vScan').click();
   });
   addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
   addEventListener('keyup', (e) => {
@@ -201,7 +203,8 @@
   track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) fromTrack(e); });
   // 在画面上左右拖动也能转摄像头
   const view = $('#view'); let drag = null;
-  view.addEventListener('pointerdown', (e) => { if (mode !== 'manual') return; drag = { id: e.pointerId, x: e.clientX, a: angle }; view.setPointerCapture(e.pointerId); });
+  // 录像 / 扫描按钮在画面上：从按钮按下时不拖摄像头（抓走指针的话按钮点不到）
+  view.addEventListener('pointerdown', (e) => { if (mode !== 'manual' || e.target.closest('.viewbtns')) return; drag = { id: e.pointerId, x: e.clientX, a: angle }; view.setPointerCapture(e.pointerId); });
   view.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) setAngle(drag.a + ((e.clientX - drag.x) / view.clientWidth) * 110 * dirSign()); });
   ['pointerup', 'pointercancel'].forEach((t) => view.addEventListener(t, () => (drag = null)));
 
@@ -231,6 +234,12 @@
   };
   let recording = false;
   $('#btnRec').onclick = async () => { await post('/api/record', { on: !recording }); };
+  $('#vRec').onclick = () => $('#btnRec').click();
+  let sweeping = false;
+  $('#vScan').onclick = async () => {
+    const r = await post('/api/scan', { on: !sweeping });
+    if (r && r.ok === false && r.error) banner(window.zhError(r.error), 'bad', 2500);
+  };
 
   // ---------- 视频 ----------
   const img = $('#video');
@@ -431,6 +440,12 @@
     $('#recTime').textContent = `${mm}:${ss}`;
     $('#btnRec').textContent = R.active ? `停止录像（${mm}:${ss}）` : '开始录像';
     $('#btnRec').classList.toggle('rec', R.active);
+    $('#vRec').classList.toggle('on', R.active);
+    $('#vRecText').textContent = R.active ? `${mm}:${ss}` : '录像';
+    sweeping = !!s.sweep; $('#vScan').classList.toggle('on', sweeping);
+    // 红外遥控器（固件 v4）：控制台在急停 / 自动任务时锁住它
+    const ir = s.control.ir;
+    $('#irText').textContent = setChip('#chipIr', ir == null ? '' : ir ? 'ok' : 'warn', ir == null ? '–' : ir ? '可用' : '锁住');
     $('#tagRec').textContent = R.active ? '录像中' : '空闲'; $('#tagRec').className = 'tag' + (R.active ? ' sim' : '');
 
     // 传感器

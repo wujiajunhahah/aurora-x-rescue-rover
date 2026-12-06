@@ -30,6 +30,11 @@
     <canvas id="overlay" aria-hidden="true"></canvas>
     <div id="reticle" aria-hidden="true"></div>
     <div id="banner" role="status"></div>
+    <!-- 遥控拍视频：录像、摄像头来回扫（只在遥控模式；红外遥控器开车时照样能用） -->
+    <div class="viewbtns" id="viewBtns">
+      <button id="vRec" title="键盘 R"><i></i><span id="vRecText">录像</span></button>
+      <button id="vScan" title="键盘 F">↔ <span>扫描</span></button>
+    </div>
   </section>
 
   <!-- 车在干什么 · 车上的灯 · 链路 · 画面 · 录像（竖屏在画面下面，横屏浮在画面上） -->
@@ -38,6 +43,7 @@
     <span class="chip" id="chipLight" title="车上现在的灯"><i class="ldot" id="lightDot"></i><span>车灯</span><em id="lightText">灭</em></span>
     <span class="chip" id="chipLink"><i class="dot"></i><span>小车</span><em id="linkText">–</em></span>
     <span class="chip" id="chipStream"><i class="dot"></i><span>画面</span><em id="streamText">–</em></span>
+    <span class="chip" id="chipIr" title="红外遥控器（固件 v4）：急停、检索 / 避障进行中时锁住"><i class="dot"></i><span>遥控器</span><em id="irText">–</em></span>
     <span class="chip warn" id="chipMock" hidden>模拟器</span>
     <span class="chip rec" id="recTag" hidden><i></i><em id="recTime">00:00</em></span>
   </div>
@@ -137,7 +143,8 @@
     </div>
 
     <p class="keyhint" id="keyHint">键盘：<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 换模式 · <kbd>Enter</kbd> 开始 / 停止 · <kbd>Esc</kbd> 全部停止 ·
-      <kbd>空格</kbd> 急停 · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 开车 · <kbd>Q</kbd><kbd>E</kbd> 原地转 · <kbd>↑</kbd><kbd>↓</kbd> 摄像头（自动任务中按 = 人工接管）</p>
+      <kbd>空格</kbd> 急停 · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 开车 · <kbd>Q</kbd><kbd>E</kbd> 原地转 · <kbd>↑</kbd><kbd>↓</kbd> 摄像头（自动任务中按 = 人工接管） ·
+      <kbd>R</kbd> 录像 · <kbd>F</kbd> 摄像头来回扫</p>
   </section>
 
   <aside id="sheet" aria-hidden="true">

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import urlparse
 
-from .protocol import CONTROL_URL, Motion, encode_cruise, encode_motion, encode_servo
+from .protocol import CONTROL_URL, Motion, encode_cruise, encode_ir, encode_motion, encode_servo
 
 SERVO_MIN, SERVO_MAX, SERVO_CENTER = 35, 145, 90  # 与固件限位一致，避免摄像头撞到拓展板
 MAX_PULSE_MS = 1000
@@ -65,6 +65,7 @@ class MotionController:
 
     STOP_REPEATS = 3
     CONFIG_EVERY_S = 5.0
+    IR_EVERY_S = 2.0
     # 舵机指令没送到就下一轮重发同一个角度（重发没有副作用），最多 2 次；
     # 运动脉冲不重发（可能其实送到了，只是关连接时报错）。
     # 2026-12-02 真车：一条 $B090# 没送到，舵机停在 127°，巡检却把 90° 那个方向记成看过了
@@ -101,6 +102,11 @@ class MotionController:
         self._servo_fails = 0  # 当前这个角度连续没送到几次
         self.cruise_speed = 0  # 固件 v3 避障巡航（>0 = 巡航中，每 keepalive 发一次心跳）
         self._last_cruise = -1e9
+        # 固件 v4 红外遥控开关（$K）：按急停 / 自动任务决定；变了马上发，平时每 IR_EVERY_S 重发。
+        # None = 不管（旧工具、单元测试）；控制台会设成 True / False
+        self.ir_enabled: bool | None = None
+        self._ir_sent: bool | None = None
+        self._last_ir = -1e9
         self.last_cmd = ""
         self.last_cmd_at = 0.0
         self.log: list[tuple[float, str]] = []
@@ -166,7 +172,16 @@ class MotionController:
         with self._lock:
             self.estopped = True
             self.cruise_speed = 0
+            lock_ir = self.ir_enabled is not None
+            if lock_ir:  # 急停锁住遥控器：先锁再停车，免得按着的遥控器又把车开起来
+                self.ir_enabled, self._ir_sent, self._last_ir = False, False, self.clock()
             self._want, self._pulse = Motion.STOP, False
+        if lock_ir:
+            with self._io:
+                ir_ok = self._send(encode_ir(False))
+            if not ir_ok:
+                with self._lock:
+                    self._ir_sent = None  # 没送到：控制线程下一轮重发
         self._send_stop()
 
     def reset(self) -> None:
@@ -217,6 +232,10 @@ class MotionController:
             if self.cruise_speed and now - self._last_cruise >= self.keepalive:
                 plan.append((encode_cruise(self.cruise_speed), "cruise"))
                 self._last_cruise = now
+            ir_due = self.ir_enabled != self._ir_sent or now - self._last_ir >= self.IR_EVERY_S
+            if self.ir_enabled is not None and ir_due:
+                self._ir_sent, self._last_ir = self.ir_enabled, now
+                plan.append((encode_ir(self.ir_enabled), "ir"))
             if self.servo_angle != self._servo_sent:
                 self._servo_sent = self.servo_angle
                 plan.append((encode_servo(self.servo_angle), "servo"))
@@ -236,6 +255,9 @@ class MotionController:
                     else:
                         self._servo_fails += 1
                         self._servo_sent = None  # 下一轮重发
+            elif kind == "ir" and not ok:
+                with self._lock:
+                    self._ir_sent = None  # 没送到：下一轮重发
             elif kind == "pulse":
                 with self._lock:  # 从实际发出时刻重新计时（发送可能排队、走 WiFi 要 100+ ms）
                     if self._pulse_seq == seq and self._pulse:
@@ -263,6 +285,7 @@ class MotionController:
                 "estopped": self.estopped,
                 "cruise": self.cruise_speed,
                 "servo_angle": self.servo_angle,
+                "ir": self.ir_enabled,
                 "last_cmd": self.last_cmd,
                 "last_cmd_age": (
                     round(self.clock() - self.last_cmd_at, 2) if self.last_cmd_at else None

@@ -53,6 +53,7 @@ REFUSALS = {
     "stop the patrol first",
 }
 MOVES = ("forward", "backward", "left", "right", "rotate_left", "rotate_right")
+IR_KEYS = (Motion.FORWARD, Motion.BACKWARD, Motion.STRAFE_LEFT, Motion.ROTATE_RIGHT, Motion.STOP)
 OPS = {  # 操作员的操作：权重
     "start": 4,
     "stop": 2,
@@ -70,6 +71,7 @@ OPS = {  # 操作员的操作：权重
     "cruise": 0.5,
     "patrol": 0.5,
     "wait": 2,
+    "ir": 3,
 }
 FAULTS = {"loss": "丢包", "delay": "延迟", "down": "断网", "stall": "画面卡住"}
 QUIET_S = 1.2  # 没人让车动以后多久车必须停着（控制台心跳 0.4 s、固件看门狗 0.6 s，再留余量）
@@ -194,12 +196,12 @@ class Soak:
         return self.report
 
     def _drive(self) -> None:
-        """操作员：先每样操作做一遍（保证都覆盖到），再按权重随机。"""
+        """操作员：先每样操作做一遍（保证都覆盖到，时间到了也做完这一遍），再按权重随机。"""
         first = list(OPS)
         self.rng.shuffle(first)
         names, weights = list(OPS), list(OPS.values())
         next_log = 30.0
-        while (t := time.monotonic() - self.t0) < self.seconds:
+        while (t := time.monotonic() - self.t0) < self.seconds or first:
             name = first.pop() if first else self.rng.choices(names, weights)[0]
             self.report.ops[name] += 1
             self.recent = [*self.recent[-3:], f"{t:.1f}s {name}"]
@@ -263,6 +265,10 @@ class Soak:
             self.bad("I3 急停中「按住开车」被接受了")
         if self.post("/api/pulse", {"motion": "rotate_left", "ms": 200})[1].get("ok"):
             self.bad("I3 急停中「小步」被接受了")
+        # 遥控器：急停先发 $K0# 锁住。链路差时这条可能没送到（真车上也一样：车听不到控制台，
+        # 遥控器就是唯一能开车的东西），这时不算违反
+        if not poor and self.app.world.ir_press(Motion.FORWARD):
+            self.bad("I3 急停中遥控器还能开车")
         code, reply = self.post("/api/roam", {"action": "start", "stage": 0})
         if code != 409:
             self.bad(f"I3 急停中开始了任务：{code} {reply}")
@@ -311,6 +317,15 @@ class Soak:
 
     def _op_patrol(self) -> None:
         self.post("/api/patrol", {"action": "start", "sweeps": 1, "calibrate": False})
+
+    def _op_ir(self) -> None:
+        """有人按红外遥控器（固件 v4）：按住时遥控器约 110 ms 重发一次。"""
+        key, end = self.rng.choice(IR_KEYS), time.monotonic() + self.rng.uniform(0.1, 1.5)
+        while time.monotonic() < end:
+            self._manual(0.3)  # 固件松手 0.3 s 后停
+            self.app.world.ir_press(key)
+            self._manual(0.3)
+            time.sleep(0.11)
 
     def _op_wait(self) -> None:
         time.sleep(self.rng.uniform(3, 12))  # 发呆：让一轮自己跑到时间到 / 找到 / 没找到

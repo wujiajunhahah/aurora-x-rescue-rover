@@ -119,6 +119,7 @@ class App:
         self.muted = not sound  # 默认开声音（--mute 静音）
         self.volume = max(1, min(10, volume))  # 1~10，默认最大；网页滑块可调（固件 v3）
         self.ctl = MotionController(self.link, firmware_config=self._firmware_config())
+        self.ctl.ir_enabled = True  # 固件 v4 红外遥控：控制台接管开关（急停 / 自动任务中关）
         self.recorder = Recorder(self.hub, CAPTURES / "recordings")
         self.target = target
         # 模拟器是另一辆「车」：不用真车的标定文件
@@ -172,6 +173,37 @@ class App:
         self.stop_reason = ""  # 最近一次全停的原因（英文，网页 zh.js 翻译）
         self.roam_runner = None  # 网页「检索 / 避障」的后台任务（server.py 装上；测试里可以没有）
         self._link_lost = False  # 这次断联已经全停过
+        # 遥控时摄像头来回扫（拍视频用）：中心左右各 SWEEP_HALF_DEG，每 SWEEP_EVERY_S 挪一步。
+        # 不算自动任务（红外和摇杆照常能用）；手动转摄像头、开始自动任务、急停时自动关
+        self.sweep_on, self._sweep_dir, self._sweep_next = False, 1, 0.0
+
+    SWEEP_HALF_DEG, SWEEP_STEP_DEG, SWEEP_EVERY_S = 45, 15, 0.6
+
+    def set_sweep(self, on: bool) -> bool:
+        """摄像头来回扫开 / 关；急停或自动任务进行中开不了。"""
+        if on and (self.ctl.estopped or self.automation_active):
+            return False
+        self.sweep_on, self._sweep_next = on, 0.0
+        if not on:
+            self.ctl.set_servo(self.patrol_cfg.servo_center)  # 扫完摄像头回正
+        return True
+
+    def _sweep_step(self, now: float) -> None:
+        if not self.sweep_on:
+            return
+        if self.ctl.estopped or self.automation_active:
+            self.sweep_on = False
+            return
+        if now < self._sweep_next:
+            return
+        self._sweep_next = now + self.SWEEP_EVERY_S
+        c = self.patrol_cfg.servo_center
+        lo, hi = max(35, c - self.SWEEP_HALF_DEG), min(145, c + self.SWEEP_HALF_DEG)
+        angle = self.ctl.servo_angle + self._sweep_dir * self.SWEEP_STEP_DEG
+        if not lo <= angle <= hi:
+            self._sweep_dir = -self._sweep_dir
+            angle = max(lo, min(hi, angle))
+        self.ctl.set_servo(angle)
 
     def start(self) -> None:
         self.reader.start()
@@ -208,6 +240,9 @@ class App:
                     # （灯也可能发不到，固件看门狗会停车）；发送恢复前不重复停
                     self._link_lost = True
                     self.stop_all("Commands are not reaching the car (WiFi lost?)", light="stopped")
+                # 红外遥控（固件 v4）只在没有急停、没有自动任务时开着：遥控器不会和自动任务抢车
+                self.ctl.ir_enabled = not self.ctl.estopped and not self.automation_active
+                self._sweep_step(time.monotonic())
                 self.patrol.step(time.monotonic())
                 self.actuator.resend_signal()
                 self._record()
@@ -482,6 +517,7 @@ class App:
                 "reason": self.stop_reason,
                 "active": self.automation_active,
             },
+            "sweep": self.sweep_on,
             "recording": {
                 "active": self.recorder.active,
                 "seconds": self.recorder.seconds(),

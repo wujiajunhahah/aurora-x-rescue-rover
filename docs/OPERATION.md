@@ -67,7 +67,7 @@ cd models && shasum -a 256 -c SHA256SUMS && cd ..
 
 ## 4. 网页控制台（手机 / 电脑上看画面、手动开）
 
-### 遥操作：一条命令（分支 `feat/teleop-stable`，目标见 [TELEOP_GOAL.md](TELEOP_GOAL.md)）
+### 遥操作：一条命令（分支 `feat/teleop-stable`，目标见 [TELEOP_GOAL.md](TELEOP_GOAL.md)；拍视频 + 红外遥控见 [TELEOP_VIDEO.md](TELEOP_VIDEO.md)）
 ```bash
 ./scripts/teleop.sh
 ```

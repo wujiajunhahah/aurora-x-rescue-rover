@@ -1,10 +1,9 @@
-"""短浸泡：固定种子乱点 + 故障注入 20 s，不变量全部成立（长跑用 tools/soak_console.py）。"""
+"""短浸泡：固定种子乱点 + 故障注入，每样操作至少一遍，不变量全部成立（长跑用 soak_console.py）。"""
 
 from search_car import soak
 
 
-def test_short_soak_keeps_invariants():
-    report = soak.run(20, seed=11, log=None)
+def test_short_soak_covers_every_operation_and_keeps_invariants():
+    report = soak.run(15, seed=11, log=None)
     assert report.ok, report.summary()
-    assert sum(report.ops.values()) >= 15
-    assert report.estops, "没覆盖到急停"
+    assert set(report.ops) == set(soak.OPS), report.summary()  # 每样操作都做过（含急停、遥控器）

@@ -318,6 +318,13 @@ const KPIS = [
 ];
 const VIDEO = "../../captures/recordings/mp4/";   // 线上版发布时改成 videos/
 const EVENTS = [
+  { date: "2026-12-06", kind: "milestone", title: "遥操拍视频：红外遥控器和网页一起开车，电脑录像、摄像头来回扫（固件 v4）",
+    points: ["用户：遥操时摄像头还要扫描，电脑中控台录像存视频；操控不只用电脑，还要同时支持红外遥控",
+             "原来开机按键二选一：红外模式下电脑转不了摄像头、停不了车。固件 v4 在 WiFi 模式里也收红外：按住走、松手 0.3 s 内停，电脑指令优先",
+             "控制台用 $K0# / $K1# 管遥控器：急停、检索 / 避障中锁住，急停先锁后停；网页画面角落「录像」「扫描」（R / F）",
+             "烧固件卡了 8 分钟：arduino-cli 读 iCloud 占位的 ~/Documents/Arduino 库、热点上没外网下不来；改成不扫后编译 3.8 s",
+             "180 个测试；浸泡加「按遥控器」90 s 0 违反；浏览器竖屏 / 横屏 / 电脑点通。固件 v4 已烧录，真车未测"],
+    refs: "firmware/car_wifi_control/car_wifi_control.ino · docs/TELEOP_VIDEO.md · docs/DECISIONS.md D-059 · docs/HARDWARE_PROTOCOL.md §3" },
   { date: "2026-12-06", kind: "milestone", title: "遥操作分支：一个网页三模式（遥控 / 检索 / 避障），只求稳定；浸泡测试抓到 3 个并发问题",
     points: ["用户：明天遥操作，唯一要求稳定、好操作、灯光交互做好；单独分支 feat/teleop-stable，不动原来的内容",
              "自动任务领令牌，人一碰摇杆 / 键盘 / 摄像头就全停、灯琥珀色；一次只跑一个任务；停车原因统一问控制台（D-055、D-056）",

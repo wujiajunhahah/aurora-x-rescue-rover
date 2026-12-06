@@ -298,3 +298,71 @@ def test_a_frame_that_just_arrived_counts_as_video():
     assert not app.video_ok
     app.hub.updated_at = 0.0  # 从没来过画面
     assert not app.video_ok
+
+
+def _ir_hold(world, motion: Motion, seconds: float) -> bool:
+    """按住遥控器 seconds 秒（遥控器约 110 ms 重发一次）；返回固件是不是都接受了。"""
+    end, ok = time.monotonic() + seconds, True
+    while time.monotonic() < end:
+        ok = world.ir_press(motion) and ok
+        time.sleep(0.11)
+    return ok
+
+
+def test_ir_remote_drives_when_idle_and_stops_on_release(console):
+    """固件 v4：没有自动任务时遥控器能开车，松手 0.3 s 内停；控制台照样能录像。"""
+    c, app = console, console.app
+    assert c.wait(lambda: app.video_ok, 10)
+    assert c.wait(lambda: app.world.ir_enabled, 3)
+    assert c.post("/api/record", {"on": True})[1]["ok"]
+    x0 = (app.world.x, app.world.z)
+    assert _ir_hold(app.world, Motion.FORWARD, 0.8)
+    assert app.world.motion == Motion.FORWARD
+    assert c.wait(lambda: (app.world.step(), app.world.motion)[1] == Motion.STOP, 0.5)
+    assert (app.world.x, app.world.z) != x0
+    time.sleep(0.5)
+    assert c.post("/api/record", {"on": False})[1]["file"]
+
+
+def test_ir_remote_is_locked_during_tasks_and_estop(console):
+    """自动任务进行中、急停中：遥控器不起作用；停止 / 解除后恢复。网页摇杆压过遥控器。"""
+    c, app = console, console.app
+    c.start(0)
+    assert c.wait(lambda: not app.world.ir_enabled, 2)
+    assert not app.world.ir_press(Motion.BACKWARD)
+    assert app.world.cruise  # 巡航照常
+    c.post("/api/stop_all")
+    assert c.finished()
+    assert c.wait(lambda: app.world.ir_enabled, 3)
+    assert c.post("/api/estop")[1]["estopped"]
+    assert not app.world.ir_enabled  # 急停先锁遥控器再停车
+    assert not app.world.ir_press(Motion.FORWARD)
+    assert app.world.motion == Motion.STOP
+    c.post("/api/reset")
+    assert c.wait(lambda: app.world.ir_enabled, 3)
+    assert app.world.ir_press(Motion.ROTATE_LEFT)
+    c.post("/api/hold", {"motion": "forward"})  # 网页摇杆一到，遥控器的动作让位
+    assert c.wait(lambda: app.world.motion == Motion.FORWARD, 1)
+    c.post("/api/release")
+
+
+def test_camera_sweep_goes_back_and_forth_and_stops_on_manual_servo(console):
+    """遥控拍视频时摄像头来回扫：在中心 ±45° 里来回；手动转摄像头 / 开始任务时停。"""
+    c, app = console, console.app
+    app.SWEEP_EVERY_S = 0.05
+    center = app.patrol_cfg.servo_center
+    assert c.post("/api/scan", {"on": True})[1]["sweep"]
+    seen = set()
+    end = time.monotonic() + 3
+    while time.monotonic() < end and not ({center - 45, center + 45} <= seen):
+        seen.add(app.ctl.servo_angle)
+        time.sleep(0.02)
+    assert {max(35, center - 45), min(145, center + 45)} <= seen
+    c.post("/api/servo", {"angle": 100})
+    assert not app.sweep_on and app.ctl.servo_angle == 100
+    assert c.post("/api/scan", {"on": True})[1]["sweep"]
+    c.start(0)
+    assert c.wait(lambda: not app.sweep_on, 1)  # 自动任务开始：来回扫自己停
+    code, r = c.post("/api/scan", {"on": True})
+    assert code == 409
+    c.post("/api/stop_all")

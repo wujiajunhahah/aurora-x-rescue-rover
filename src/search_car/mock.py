@@ -73,6 +73,8 @@ class MockWorld:
         self.cruise, self.cruise_last = 0, 0.0  # 模拟固件 v3 避障巡航（3×3 m 胶带围栏）
         self.cruise_turn_until, self.cruise_turn = 0.0, Motion.ROTATE_RIGHT
         self.wall_hits = 0
+        self.ir_enabled, self.ir_until = True, 0.0  # 模拟固件 v4 红外遥控（$K 开关、按住续期）
+        self.ir_presses = 0
         # 可选（演练 stage 3 避障用，默认没有）：圆柱障碍物（米）
         # SEARCH_CAR_MOCK_OBSTACLES="x,z,r;x,z,r"
         self.obstacles = [
@@ -91,7 +93,7 @@ class MockWorld:
             code, ms = int(m.group(1)), int(m.group(2))
             with self.lock:
                 self.last_cmd = time.monotonic()
-                self.cruise = 0
+                self.cruise, self.ir_until = 0, 0.0  # 电脑的运动指令优先，红外让位
                 self.motion = Motion(code) if 1 <= code <= 7 else Motion.STOP
                 self.pulse_until = time.monotonic() + ms / 1000 if ms else 0.0  # 模拟固件 v2 计时
             return
@@ -104,7 +106,7 @@ class MockWorld:
                 if not speed and self.cruise:
                     self.motion = Motion.STOP
                 self.cruise, self.cruise_last = speed, time.monotonic()
-                self.last_cmd = self.cruise_last
+                self.last_cmd, self.ir_until = self.cruise_last, 0.0
             return
         if text == "$N#":
             with self.lock:
@@ -115,6 +117,13 @@ class MockWorld:
         if m:
             with self.lock:
                 self.servo = int(m.group(1))
+            return
+        m = re.fullmatch(r"\$K(\d)#", text)
+        if m:
+            with self.lock:
+                self.ir_enabled = m.group(1) != "0"
+                if not self.ir_enabled and self.ir_until:
+                    self.motion, self.ir_until = Motion.STOP, 0.0
             return
         m = re.fullmatch(r"\$W(\d+)#", text)
         if m:
@@ -133,6 +142,24 @@ class MockWorld:
                         self.light = names[val]
                 elif key == "S":
                     self.muted = val == 0
+
+    IR_HOLD_S = 0.3  # 固件 v4 的 IR_HOLD_MS
+
+    def ir_press(self, motion: Motion) -> bool:
+        """模拟有人按红外遥控器（按住时遥控器约 110 ms 重发一次，测试里循环调用）。
+        Motion.STOP = 电源键。返回固件有没有接受（$K0# 关着时不接受）。"""
+        self.step()
+        with self.lock:
+            self.ir_presses += 1
+            if not self.ir_enabled:
+                return False
+            now = time.monotonic()
+            self.cruise, self.pulse_until = 0, 0.0
+            self.motion = Motion(motion)
+            self.arrived, self.arrive_cm = False, 0  # 和固件一样：人开车时解开到达锁定
+            self.ir_until = 0.0 if self.motion == Motion.STOP else now + self.IR_HOLD_S
+            self.last_cmd = now
+            return True
 
     def step(self) -> None:
         now = time.monotonic()
@@ -166,6 +193,8 @@ class MockWorld:
                 self.yaw += self.rotate_dps * dt
             if self.pulse_until and now >= self.pulse_until:
                 self.motion, self.pulse_until = Motion.STOP, 0.0
+            if self.ir_until and now >= self.ir_until:  # 遥控器松手
+                self.motion, self.ir_until = Motion.STOP, 0.0
             # 固件超时停车：持续运动（非脉冲、非巡航）超过 watchdog_ms 没收到运动指令就停
             if (
                 self.watchdog_ms

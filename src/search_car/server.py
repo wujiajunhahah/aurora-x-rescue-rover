@@ -209,9 +209,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"ok": True, "token": token, "override": self.app.override_seq})
             self.app.end_auto(body.get("token"))
             return self._json({"ok": True})
+        if path == "/api/scan":  # 遥控时摄像头来回扫（拍视频用）
+            if body.get("on") and ctl.estopped:
+                return self._json({"ok": False, "error": "emergency stop is active"}, 409)
+            if body.get("on") and self.app.automation_active:
+                return self._json(busy, 409)
+            ok = self.app.set_sweep(bool(body.get("on")))
+            return self._json({"ok": ok, "sweep": self.app.sweep_on})
         if path == "/api/servo":
             if not auto:
                 self.app.manual_input()  # 自动任务中手动转摄像头 = 人工接管
+                self.app.sweep_on = False  # 手动转摄像头：停掉来回扫
             return self._json({"ok": True, "angle": ctl.set_servo(int(body.get("angle", 90)))})
         if path == "/api/snapshot":
             jpeg = self.app.hub.jpeg

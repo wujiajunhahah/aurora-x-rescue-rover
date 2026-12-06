@@ -297,3 +297,17 @@ small, .note { color:var(--muted); font-size:11px; }
 }
 @media (hover:hover) and (pointer:fine) and (min-width:900px) and (min-height:601px) { .keyhint { display:block; } }
 @media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+
+/* 遥控拍视频：画面右下角的录像 / 来回扫（遥控模式才有） */
+.viewbtns { position:absolute; right:10px; bottom:10px; z-index:2; display:flex; gap:8px; }
+.viewbtns button { display:flex; align-items:center; gap:6px; height:38px; padding:0 12px; border-radius:19px; font-size:14px; font-weight:600;
+  background:rgba(5,8,11,.62); color:var(--ink); border:1px solid var(--line); backdrop-filter:blur(4px); }
+.viewbtns #vRec i { width:12px; height:12px; border-radius:50%; background:var(--danger); }
+.viewbtns #vRec.on { background:var(--danger); border-color:var(--danger); color:#fff; }
+.viewbtns #vRec.on i { background:#fff; border-radius:2px; }
+.viewbtns #vScan.on { background:var(--accent); border-color:var(--accent); color:#05212b; }
+#app.auto .viewbtns { display:none; }
+@media (orientation:landscape) and (max-height:600px) {
+  .viewbtns { top:calc(54px + var(--safe-t)); bottom:auto; right:calc(14px + var(--safe-r)); flex-direction:column; align-items:flex-end; }
+  #chipIr.ok { display:none; }
+}
