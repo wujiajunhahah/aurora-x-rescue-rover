@@ -81,7 +81,14 @@ class RoamResult:
 
 
 class Roam:
-    def __init__(self, base: str, cfg: RoamConfig, frames_dir: Path | None = None, on_event=None):
+    def __init__(
+        self,
+        base: str,
+        cfg: RoamConfig,
+        frames_dir: Path | None = None,
+        on_event=None,
+        override0: int | None = None,
+    ):
         self.base, self.cfg, self.frames_dir = base, cfg, frames_dir
         self.on_event = on_event or (lambda line: None)
         self.res = RoamResult()
@@ -91,7 +98,7 @@ class Roam:
         self._last_save = -1.0
         self.token: int | None = None  # 控制台发的自动任务令牌（旧控制台没有 = None）
         self.finished = False  # run() 进入收尾以后为 True
-        self._override0: int | None = None  # 开始时控制台的全停计数：这一轮里它变了 = 控制台全停过
+        self._override0 = override0  # 开始时控制台的全停计数：这一轮里它变了 = 控制台全停过
         self._lost_since: float | None = None  # 画面从什么时候断的
 
     # ---------- 给网页 / 终端 ----------
@@ -131,7 +138,8 @@ class Roam:
             self.frames_dir.mkdir(parents=True, exist_ok=True)
         got = api(self.base, "/api/auto", {"action": "begin", "who": f"stage {self.cfg.stage}"})
         self.token = got.get("token") if isinstance(got, dict) else None
-        self._override0 = got.get("override") if isinstance(got, dict) else None
+        if self._override0 is None:  # 网页上开始的：点开始那一刻已经记过（更早），用那个
+            self._override0 = got.get("override") if isinstance(got, dict) else None
         if self.cfg.record:
             r.video = api(self.base, "/api/record", {"on": True}).get("file")
             self._log(f"recording {r.video}")
@@ -183,6 +191,7 @@ class Roam:
         c, r = self.cfg, self.res
         if c.stage == 0:  # 只避障巡航（测试用）
             self._move(c.seconds, seek=False)
+            r.stop_reason = r.stop_reason or ("stopped" if self._halt.is_set() else "time up")
             return
         if c.stage == 1:  # 原地一直扫，直到到达
             r.stations = 1
@@ -232,7 +241,9 @@ class Roam:
         """开巡检：sweeps=1 扫满一整圈没找到就结束（NOT_FOUND）；0 = 一直扫到到达 / 停止 / 时间到。"""
         r = self._req("/api/patrol", {"action": "start", "calibrate": False, "sweeps": sweeps})
         if not r.get("ok"):
-            raise RuntimeError(f"控制台拒绝开始巡检：{r}")
+            if self._halt.is_set():  # 刚被控制台叫停（急停 / 停止）：收尾时问控制台原因
+                return {}
+            raise RoamAbort(f"console refused the patrol: {r.get('error', '?')}")
         last, p = "", {}
         while not self._halt.is_set() and self._left() > 0:
             time.sleep(0.4)
@@ -259,10 +270,12 @@ class Roam:
         cruise = c.stage in (0, 3)
         self.phase = "CRUISE" if cruise else "MOVE"
         self._light("search")  # 巡航 / 走着找：蓝色呼吸
-        if cruise and not self._req(
-            "/api/cruise", {"action": "start", "speed": c.speed, "wall": c.wall}
-        ).get("ok"):
-            raise RuntimeError("控制台拒绝巡航（急停中？）")
+        if cruise:
+            got = self._req("/api/cruise", {"action": "start", "speed": c.speed, "wall": c.wall})
+            if not got.get("ok"):
+                if self._halt.is_set():  # 刚被控制台叫停（急停 / 停止）：收尾时问控制台原因
+                    return False
+                raise RoamAbort(f"console refused the cruise: {got.get('error', '?')}")
         self._log(
             f"{'cruise (firmware avoids obstacles)' if cruise else 'drive straight'} ~{seconds * c.forward_mps:.1f} m, camera sweeping"
         )

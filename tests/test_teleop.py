@@ -130,6 +130,29 @@ def test_estop_stops_search_latches_and_lights_amber(console):
     assert not app.ctl.estopped and app.actuator.last_signal == "off"
 
 
+@pytest.mark.parametrize("stage", [0, 1])
+def test_estop_right_after_start_is_still_this_rounds_reason(console, monkeypatch, stage):
+    """点开始后、找人偶线程领到令牌之前就急停（浸泡测试抓到）：不报错，原因照样是「控制台全停：急停」。"""
+    c, app = console, console.app
+    assert c.wait(lambda: app.video_ok and app.worker.state == "ready", 10)
+    estopped, begin = threading.Event(), app.begin_auto
+
+    def late_begin(who: str = "") -> int:
+        estopped.wait(5)  # 让急停先到
+        return begin(who)
+
+    monkeypatch.setattr(app, "begin_auto", late_begin)
+    code, r = c.post("/api/roam", {"action": "start", "stage": stage, "seconds": 20})
+    assert code == 200 and r["ok"], r
+    c.post("/api/estop")
+    estopped.set()
+    assert c.finished()
+    assert not c.runner.error, c.runner.error
+    assert c.runner.last["reason"] == "stopped by the console: Emergency stop"
+    assert app.world.motion == Motion.STOP and not app.world.cruise
+    c.post("/api/reset")
+
+
 def test_stop_button_stops_the_search_and_turns_the_light_off(console):
     """「停止」：阶段 1 巡检中按停止 → 全停、灯灭（不是琥珀色），收尾也不会再改灯。"""
     c, app = console, console.app

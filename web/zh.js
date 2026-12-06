@@ -11,6 +11,8 @@
     [/stopped by the console \(e-stop \/ WiFi lost\)/, '控制台停下了（急停 / WiFi 断了）'],
     [/taken over \(manual \/ stop \/ e-stop\)/, '被接管（手动操作 / 停止 / 急停），自动任务结束'],
     [/stopped by the console: /, '控制台全停：'],
+    [/console refused the cruise: /, '控制台不让开巡航：'],
+    [/console refused the patrol: /, '控制台不让开巡检：'],
     [/camera lost for (\d+) s/, '画面断了 $1 秒：看不见就不走，停车结束'],
     [/all tasks stopped: /, '全部停止：'],
     [/Manual override/, '人工接管'],

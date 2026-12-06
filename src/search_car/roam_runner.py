@@ -25,6 +25,7 @@ class RoamRunner:
         self.rounds = 0
         self.last: dict = {}  # 上一轮的结果（网页显示）
         self.error = ""
+        self._lock = threading.Lock()  # 两个页面同时点开始：查「在跑吗」和起线程之间不能插进第二个
 
     @property
     def running(self) -> bool:
@@ -39,16 +40,22 @@ class RoamRunner:
         if self.thread is not None:
             self.thread.join(timeout)
 
-    def start(self, base: str, **options) -> bool:
-        if self.running:
-            return False
-        folder = ROOT / "captures" / "sessions" / time.strftime("web_%Y%m%d_%H%M%S")
-        cfg = load_roam_config(self.target, calibrated=self.calibrated, **options)
-        self.roam = Roam(base, cfg, folder / "frames")
-        self.error = ""
-        self.thread = threading.Thread(target=self._run, args=(folder,), name="roam", daemon=True)
-        self.thread.start()
-        return True
+    def start(self, base: str, override: int | None = None, **options) -> bool:
+        """override：网页点开始那一刻控制台的全停计数。从这一刻到 Roam 领令牌之间还有一小段，
+        这期间的急停 / 停止也算这一轮被控制台停的（浸泡测试抓到过）。
+        """
+        with self._lock:
+            if self.running:
+                return False
+            folder = ROOT / "captures" / "sessions" / time.strftime("web_%Y%m%d_%H%M%S")
+            cfg = load_roam_config(self.target, calibrated=self.calibrated, **options)
+            self.roam = Roam(base, cfg, folder / "frames", override0=override)
+            self.error = ""
+            self.thread = threading.Thread(
+                target=self._run, args=(folder,), name="roam", daemon=True
+            )
+            self.thread.start()
+            return True
 
     def stop(self) -> None:
         if self.roam is not None:

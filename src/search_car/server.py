@@ -169,6 +169,10 @@ class Handler(SimpleHTTPRequestHandler):
             if action == "avoid":
                 ctl.command(encode_avoid_now())
                 return self._json({"ok": True})
+            if not auto and self.app.automation_active:
+                # 人（旧工具）停巡航时别的自动任务在跑：按「停止」全停，这一轮才记得清为什么停
+                self.app.stop_all("Stopped by user", light="off")
+                return self._json({"ok": True})
             return self._json({"ok": ctl.release()})
         if path == "/api/servo_center":  # 当前角度设为「摄像头正对车头」，立即生效并保存
             angle = max(35, min(145, int(body.get("angle", ctl.servo_angle))))
@@ -235,7 +239,10 @@ class Handler(SimpleHTTPRequestHandler):
                 keys = ("stage", "leg_m", "area_m", "wall", "seconds")
                 opts = {k: body[k] for k in keys if k in body}
                 base = f"http://127.0.0.1:{self.server.server_port}"
-                return self._json({"ok": self.roam.start(base, **opts)})
+                # 起点记下控制台的全停计数；返回 False = 另一个页面同一瞬间先点了开始
+                if not self.roam.start(base, override=self.app.override_seq, **opts):
+                    return self._json({"ok": False, "error": "already running"}, 409)
+                return self._json({"ok": True})
             self.app.stop_all("Stopped by user", light="off")
             return self._json({"ok": True})
         if path == "/api/record":
