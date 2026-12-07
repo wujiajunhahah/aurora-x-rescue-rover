@@ -17,7 +17,7 @@ fetch() {   # 下载一个文件到缓存并核对
   local f="$1"
   if [ ! -f "$DL/$f" ]; then
     echo "下载 $f"
-    curl -fL --retry 3 -o "$DL/$f.part" "$BASE/$f" && mv "$DL/$f.part" "$DL/$f"
+    curl -fL# --retry 3 -o "$DL/$f.part" "$BASE/$f" && mv "$DL/$f.part" "$DL/$f"
   fi
   (cd "$DL" && grep " $f\$" SHA256SUMS | shasum -a 256 -c -)
 }
