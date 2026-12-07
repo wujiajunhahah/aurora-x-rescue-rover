@@ -1,6 +1,6 @@
 """复盘：把一轮的录像和运行记录对齐，看真实画面里到底发生了什么（不连车、不用网）。
 
-    "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/replay.py"
+    .venv/bin/python tools/replay.py
     ... replay.py 3 5          # 实验总表第 3、5 行
     ... replay.py all          # 实验总表里还没复盘过的每一行
     ... replay.py captures/recordings/rec_20261130_175411.avi

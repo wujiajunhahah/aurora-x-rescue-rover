@@ -1,12 +1,12 @@
 # 视觉组第四轮装膜人偶模型
 
 本版本从视觉第三轮最佳权重继续训练。目标名为 `mannequin-cv-v4`，与巡检组既有的 `mannequin-v4` 分开命名。
-权重随 [cv 分支对应的 GitHub Release](https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-cv-v4-20261202) 分发。
+权重在 [GitHub Release](https://github.com/wujiajunhahah/aurora-x-rescue-rover/releases/tag/v1.0.0) 分发。
 
 在仓库根目录执行以下命令，安装并校验模型。
 
 ```bash
-gh release download vision-mannequin-cv-v4-20261202 --repo wujiajunhahah/low-visibility-search-car --pattern mannequin-cv-v4.pt --dir models
+./scripts/get_assets.sh   # 会一起下载 mannequin-cv-v4.pt
 printf '%s  %s\n' '81bd14680d062fd965a9c6efeecae552bc6f751bfc7ecb2b1595e24a6d3b9355' 'models/mannequin-cv-v4.pt' | shasum -a 256 -c -
 ```
 

@@ -23,7 +23,7 @@
 
 ## 获取完整项目记录
 
-用有仓库权限的 GitHub 账号打开[第三轮实验发布页](https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v3-20261130)。
+打开[第三轮实验发布页](https://github.com/wujiajunhahah/aurora-x-rescue-rover/releases/tag/v1.0.0)。
 
 | 附件 | 用途 |
 |---|---|

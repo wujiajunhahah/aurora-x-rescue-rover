@@ -1,6 +1,6 @@
 """真车一键找目标（瓶子、人偶…）：离线运行，启动控制台后直接搜索，结果打包到 captures/sessions/。
 
-    cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
+    cd aurora-x-rescue-rover
     ../.venv/bin/python tools/real_car_session.py               # 直接找瓶子（用已保存的真车参数）
     ../.venv/bin/python tools/real_car_session.py --target mannequin-cv   # 找人偶（装膜 + 增强）
     ../.venv/bin/python tools/real_car_session.py --trials 3    # 连找 3 次，每次换个摆放角度

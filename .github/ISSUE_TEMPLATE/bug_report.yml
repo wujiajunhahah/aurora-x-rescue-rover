@@ -1,0 +1,48 @@
+name: Bug report / 问题报告
+description: Something does not work as the docs say. / 跟文档说的不一样
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying the project. Please fill in what you can. 中文、英文都可以。
+        **Safety first:** if the car moved when it should not, lift the wheels or switch it off before anything else.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen? / 在哪里出现
+      options:
+        - Simulator only (--mock) / 只在模拟器
+        - Real car / 真车
+        - Firmware build or upload / 固件编译或上传
+        - Vision (enhancement, detection, training) / 视觉
+        - Showcase or docs pages / 展示页或文档
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: The exact commands you ran. / 运行的命令
+      placeholder: |
+        ./scripts/setup.sh
+        ./scripts/run_console.sh --mock --target mannequin-v6
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened / 期望和实际
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / 日志
+      description: Terminal output, or files under captures/runs/<run id>/. Remove WiFi names and passwords first.
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Environment / 环境
+      placeholder: macOS 15, Python 3.12, firmware v4, commit abc1234

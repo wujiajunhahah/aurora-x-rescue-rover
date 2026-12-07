@@ -1,6 +1,6 @@
 """一键就绪自检：出发前确认离线也能跑，到现场确认能连上小车。车不会动。
 
-    cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
+    cd aurora-x-rescue-rover
     ../.venv/bin/python tools/ready_check.py          # 出发前（有网时）：在断网沙盒里查软件，约 5 分钟
     ../.venv/bin/python tools/ready_check.py --car    # 到现场：连上小车热点后再查网络、摄像头、USB 串口
 

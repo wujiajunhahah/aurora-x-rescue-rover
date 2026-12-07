@@ -46,7 +46,7 @@
 ## 2. 一键测试（推荐）
 ### 找人偶：唯一的指令（2026-12-01 起，一步一步来）
 ```bash
-"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/find.py" --stage 1
+.venv/bin/python tools/find.py --stage 1
 ```
 | `--stage` | 做什么 | 场地 |
 |---|---|---|
@@ -62,7 +62,7 @@
 
 **跑完复盘**（不连车，看真实画面里到底发生了什么；每段约 10 s）：
 ```bash
-"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/replay.py" all
+.venv/bin/python tools/replay.py all
 ```
 实验总表里每一轮出一个 `captures/replays/<录像名>/`（「离线重跑认得出的帧」只数检测器认出了几帧，**不分人偶还是误报**，要看 `keys.jpg` 框住的是什么）：`keys.jpg` 关键时刻拼图（绿框 = 当时控制台检到的，黄框 = 离线重跑）、`timeline.png`（阶段、转 / 走、置信度、框高、舵机）、`summary.md`（几秒检到、跟丢几次、指令有没有失败、每个地方哪些方向没看过）。不写参数 = 最新一段真车录像；`replay.py 3` = 第 3 行。
 网页控制台（`./scripts/run_search.sh`）自动模式里的「Find the mannequin」面板是同一套逻辑：选 1 / 2 / 3，按 Start，实时看状态（阶段、在做什么、第几个地方、几秒看到）。
@@ -77,18 +77,18 @@
 
 四轮点动（车轮架空；回车 = 往前转 0.5 s，q 退出；`--motion backward --ms 300` 换方向 / 时长）：
 ```bash
-"/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"
+.venv/bin/python tools/wheel_test.py
 ```
 旧的演示入口 `tools/demo.py` 现在就是 `find.py --stage 3`（参数一样；贴了胶带加 `--wall 150`）。
 记录：点动在 `captures/sessions/wheels_<时间>/`；find.py 在 `captures/sessions/find_s<阶段>_<时间>/<第几轮>/`（画面、`events.txt`；控制台日志在上一层 `console_stdout.txt`），每轮一行进 `captures/experiments/LOG.md`。
 
 **推荐用 `scripts/field_run.sh` 包一层跑**（每秒记一次 FlClash / WiFi / 路由 / 控制台，出问题 Claude 能还原）。第一个参数是 `tools/` 里的工具名，后面原样传给它（不写 = `demo.py` = `find.py --stage 3`）。找人偶：
 ```bash
-"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" find.py --stage 1
+scripts/field_run.sh find.py --stage 1
 ```
 四轮点动：
 ```bash
-"/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/scripts/field_run.sh" wheel_test.py
+scripts/field_run.sh wheel_test.py
 ```
 记录在 `captures/field/<时间>/`（`terminal.txt` + `net.txt`）。
 **每轮自动记录**：开始就录像（`captures/recordings/rec_<时间>.avi`），实验总表 `captures/experiments/LOG.md` 每轮一行：阶段、结果、真到达、用时、几秒看到、停车 cm、碰撞、你的备注、视频文件名。跑完告诉 Claude「看实验总表」或「看 field 记录」，它会读记录、更新历史页。
@@ -112,7 +112,7 @@
 
 **方案 D 真车测试（扫地机式避障巡航 + 胶带虚拟墙，NAVIGATION_PLAN §12；不需要外网）**：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/offline_session.py --steps avoid,search,patrol --wall 0
+cd aurora-x-rescue-rover && ../.venv/bin/python tools/offline_session.py --steps avoid,search,patrol --wall 0
 ```
 （固件已烧、不贴胶带时的现场用法；去掉 `--steps` 和 `--wall` = 全套。）
 每一步开始前说明怎么摆、确认安全（回车开始 / s 跳过 / q 结束），需要你看的会提示输入；Ctrl+C = 急停，之后可以接着下一步。
@@ -124,11 +124,11 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin
 只找目标（旧巡检，空地）：
 找瓶子：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py
+cd aurora-x-rescue-rover && ../.venv/bin/python tools/real_car_session.py
 ```
 找人偶（装模糊膜）：
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/real_car_session.py --target mannequin-cv
+cd aurora-x-rescue-rover && ../.venv/bin/python tools/real_car_session.py --target mannequin-cv
 ```
 一次只复制一条。终端（zsh）不认命令后面的 `#` 注释，会当成参数报 `unrecognized arguments`。
 脚本：检查网络 → 启动控制台（自己选 8090 以上的空闲端口）→ 等检测模型加载 → **按回车** → 搜索、对准、靠近、停车
@@ -145,7 +145,7 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin
 
 ## 3. 用网页控制台（手动操作 / 演示）
 ```bash
-cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/run_console.sh --target bottle
+cd aurora-x-rescue-rover && ./scripts/run_console.sh --target bottle
 ```
 找人偶就把最后的 `bottle` 换成 `mannequin-v6`（装膜，默认）或 `mannequin`（不装膜）。
 浏览器打开 <http://localhost:8080>，应看到**正立**的画面。检测模型加载约 4 秒，之后显示例如 `yolo26n · bottle @ 640`。
@@ -243,11 +243,11 @@ cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ./scripts/ru
 - 看报告（不用联网）：
   最近一次的结果、各阶段用时、事件和自动标出的异常：
   ```bash
-  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py
+  cd aurora-x-rescue-rover && ../.venv/bin/python tools/run_report.py
   ```
   所有记录，一行一次巡检：
   ```bash
-  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car" && ../.venv/bin/python tools/run_report.py --all
+  cd aurora-x-rescue-rover && ../.venv/bin/python tools/run_report.py --all
   ```
 - 复盘（录像 + 运行记录对齐，出拼图、时间线、数字）：`tools/replay.py all`，见第 2 节「跑完复盘」。
 - 录像在 `captures/recordings/`（转 mp4：`ffmpeg -i x.avi -c:v libx264 -pix_fmt yuv420p x.mp4`，放 `captures/recordings/mp4/`）。

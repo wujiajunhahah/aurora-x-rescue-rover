@@ -1,3 +1,4 @@
+<!-- Thanks for contributing! English or 中文 both fine. See CONTRIBUTING.md. -->
 ## 做了什么
 <!-- 一两句话；关联 issue 用 Closes #编号 -->
 
@@ -13,4 +14,4 @@
 - [ ] 更新了 `docs/PROJECT_STATUS.md`（状态、日期、证据）
 - [ ] 做了设计取舍 → 追加到 `docs/DECISIONS.md`
 - [ ] 改了 `protocol.py` / 命令对象 / 固件引脚 → 已在本 PR @ 所有人
-- [ ] 没有提交权重、数据、视频、WiFi 密码
+- [ ] 没有提交权重、数据、视频、WiFi 密码、厂商资料（`vendor/`）

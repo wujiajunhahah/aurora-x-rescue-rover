@@ -161,7 +161,7 @@
 
 ## 6. 交接材料与发布核对
 
-- 2026-11-30 第三轮的逐帧证据与材料入口见[第三轮对照报告](reports/mannequin-v3-20261130/README.md)。模型、数据集与离线 HTML 可从[本次 GitHub Release](https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v3-20261130) 获取。
+- 2026-11-30 第三轮的逐帧证据与材料入口见[第三轮对照报告](reports/mannequin-v3-20261130/README.md)。模型、数据集与离线 HTML 可从[本次 GitHub Release](https://github.com/wujiajunhahah/aurora-x-rescue-rover/releases/tag/v1.0.0) 获取。
 
 - 2026-11-27 桌面离线报告新增「失败与调整」与「下一轮采集与验证计划」，收录七阶段证据与 11-26 装膜巡检八轮历史摘要。下一轮建议分三个独立场次补拍远处完整人偶、斜侧靠近与空场，每场三段，按场次留出新验收片。计划待执行。
 

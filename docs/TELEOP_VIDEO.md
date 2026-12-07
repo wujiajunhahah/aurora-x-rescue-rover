@@ -12,7 +12,7 @@
 3. 电脑连 `Yahboom_ESP32_WIFI`（先关掉常用 WiFi 的「自动加入」，不然几分钟后电脑会自己跳回去）。
 4. 启动（一条命令，路径带引号）：
    ```bash
-   cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car-teleop" && ./scripts/teleop.sh
+   cd aurora-x-rescue-rover && ./scripts/teleop.sh
    ```
    出发前检查全过才会启动；它会说清楚哪里不对（例如「192.168.4.1 走的是 utun… 不是 en0」= 电脑没连在小车热点上）。
 5. 浏览器打开终端打印的地址（本机 <http://localhost:8080>；手机连同一个热点，用终端里那个 `http://192.168.4.x:8080`）。
@@ -57,18 +57,18 @@
 - 都在 `low-visibility-search-car-teleop/` 文件夹里，不入库。
 - 转成 mp4（发微信、放 PPT）：
   ```bash
-  cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car-teleop/captures/recordings" && for f in rec_*.avi; do [ -f "${f%.avi}.mp4" ] || ffmpeg -loglevel error -i "$f" -vf scale=640:-2 -pix_fmt yuv420p "${f%.avi}.mp4"; done
+  cd captures/recordings && for f in rec_*.avi; do [ -f "${f%.avi}.mp4" ] || ffmpeg -loglevel error -i "$f" -vf scale=640:-2 -pix_fmt yuv420p "${f%.avi}.mp4"; done
   ```
 - 打开文件夹：
   ```bash
-  open "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car-teleop/captures/recordings"
+  open captures/recordings
   ```
 
 ## 5. 烧固件 v4（只要一次）
 1. **拔掉 WiFi 摄像头连 Uno 的串口线**（不拔会报 `not in sync`，什么都没写进去，车上还是旧固件）。
 2. USB 线连电脑，车轮架空。
 3. ```bash
-   cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car-teleop" && PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload
+   cd aurora-x-rescue-rover && PORT=$(ls /dev/cu.wchusbserial* | head -1) ./scripts/build_firmware.sh --upload
    ```
    提示时输入 `yes`，约 20 秒。成功会打印程序大小，没有 `Error`。
 4. 插回摄像头串口线，断电重开（白灯）。

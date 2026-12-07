@@ -1,6 +1,6 @@
 """一键离线真车测试：方案 D（超声波避障 + 虚拟墙 + 卡住兜底，docs/NAVIGATION_PLAN.md §12）。
 
-    cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
+    cd aurora-x-rescue-rover
     ../.venv/bin/python tools/offline_session.py                 # 方案 D 全套（每步开始前会问）
     ../.venv/bin/python tools/offline_session.py --steps lifted,avoid   # 只跑这几步
     ../.venv/bin/python tools/offline_session.py --mock --yes --quick   # 模拟器演练全流程

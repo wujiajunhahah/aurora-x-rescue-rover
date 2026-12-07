@@ -1,6 +1,6 @@
 """采集场地素材：车不前进，只转摄像头舵机（可选原地转身），给可走区域感知调参、试深度模型用。
 
-    cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
+    cd aurora-x-rescue-rover
     ../.venv/bin/python tools/capture_scene.py                          # 交互：每个点位问一次
     ../.venv/bin/python tools/capture_scene.py --label desk --turns 4   # 不提问，原地转 4 个朝向拍
 

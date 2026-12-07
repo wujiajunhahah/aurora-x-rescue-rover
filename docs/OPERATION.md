@@ -10,12 +10,9 @@
 ./scripts/setup.sh
 ```
 ```bash
-gh release download vision-mannequin-v6-20261202 --pattern mannequin-v6.pt --pattern SHA256SUMS --dir models
+./scripts/get_assets.sh
 ```
-```bash
-cd models && shasum -a 256 -c SHA256SUMS && cd ..
-```
-第三条输出 `mannequin-v6.pt: OK` 就对了（要有仓库权限、`gh auth login` 过）。权重不入库，别 `git add` 它。
+输出 `mannequin-v6.pt: OK` 就对了（从 GitHub Release 下载，不用登录；清单见 `docs/ASSETS.md`）。权重不入库，别 `git add` 它。
 
 出发前离线自检一次（断网沙盒里查依赖、模型、控制台，三个阶段在模拟器里各跑一轮，约 4 min）：
 ```bash

@@ -124,9 +124,9 @@ Reset 键重启。
 11. ultralytics 导入时会联网查 DNS，热点没外网时卡约 60 s；控制台已设 `YOLO_OFFLINE=1`，检测器约 2 s 就绪（2026-11-30）。
 
 ## 7. 如何复现「从 APP 得到接口」
-官方文档没有公开电脑端接口。`yahboomcam.apk` 是网页打包的应用，接口在它的前端 JS 里（只读代码，不改动 APP）。
+官方文档没有公开电脑端接口。`yahboomcam.apk`（亚博资料包 `apps/`，或官网下载，见 `docs/VENDOR_RESOURCES.md`）是网页打包的应用，接口在它的前端 JS 里（只读代码，不改动 APP）。
 ```bash
-mkdir /tmp/yb_apk && unzip -q vendor/roboduino-v2/apps/yahboomcam.apk -d /tmp/yb_apk
+mkdir /tmp/yb_apk && unzip -q yahboomcam.apk -d /tmp/yb_apk   # 先把下载的 APK 放在当前目录
 cd /tmp/yb_apk/assets/apps/H5E095020/www/public/js
 grep -o -E '.{0,40}(/stream|/ws`|\$[0-9],0,0,0#|camport|ctrport).{0,60}' index-XuC6ZVf_.js | head
 ```

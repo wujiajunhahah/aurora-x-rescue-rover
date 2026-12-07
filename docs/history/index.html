@@ -309,7 +309,7 @@ iframe { width: 100%; height: 420px; border: 1px solid var(--grid); border-radiu
 
 <script>
 /* ================= 数据：追加记录只改这里 ================= */
-const UPDATED = "2026-12-07";
+const UPDATED = "2026-12-08";
 const KPIS = [
   ["3 / 3", "真车找到乌龙茶瓶并停车（11-26 17:00 前后，离线）"],
   ["3 / 8", "真车装膜找人偶到达（11-26 19:00~19:30）"],
@@ -864,7 +864,7 @@ const EVENTS = [
   { date: "2026-11-30", kind: "milestone", title: "第三轮找回 42 张历史漏检，新录像空场误报增加",
     points: ["在相同 86 张留出图上，置信度 0.25、IoU ≥ 0.50，第二轮与第三轮正确数为 36 和 78，未匹配框为 1 和 5。触边命中由 3/23 增至 20/23，小框由 15/33 增至 30/33。",
              "旧简单空场误报从 2/177 降至 0/177。新录像的 66 张训练空场从 1 张增至 5 张误报，第三轮其中 3 张达到 0.45。下一次单独评估新场地视觉预览，巡检继续使用原版模型。"],
-    refs: 'D-039 · <a href="https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v3-20261130">下载实验报告与材料</a>' },
+    refs: 'D-039 · <a href="https://github.com/wujiajunhahah/aurora-x-rescue-rover/releases/tag/v1.0.0">下载实验报告与材料</a>' },
   { date: "2026-12-06", kind: "milestone", title: "AURORA X 英文展示页交接",
     points: ["完整展示按 CV、运动控制的顺序讲解，另有 CV 独立版和封面预览",
              "HTML 内嵌展示素材，桌面 Chrome 可断网播放并操作 3D 视图"],
@@ -884,7 +884,13 @@ const EVENTS = [
              "01 加入由 STEP 原文件重新网格化的小车 3D 模型（旧 GLB 有破面），自动旋转、可拖动",
              "08 结尾改成黄底整幅：去白底的 logo、Thank you 和 4 个实测数字（4/4、6/6、20/20、1.00）",
              "在 WebKit（Safari 内核）里逐页检查动画播放、循环和交互后恢复"],
-    refs: "html 分支 · docs/showcase/Search-Car-Showcase.html#motion" }
+    refs: "html 分支 · docs/showcase/Search-Car-Showcase.html#motion" },
+  { date: "2026-12-08", kind: "milestone", title: "公开发布 v1.0.0：新仓库 aurora-x-rescue-rover",
+    points: ["release/v1.0 分支合并遥操作代码、视觉第四轮和展示页；180 个测试、ruff 通过",
+             "亚博厂商资料（说明书、示例代码、APP、组装视频）不公开：从全部历史里去掉，改成官方下载说明",
+             "权重 5 个、数据集 2 个（含 86 张留出测试图）、真车录像和 194 次运行记录放进 GitHub Release，scripts/get_assets.sh 一条命令下载并核对 sha256",
+             "补齐 AGPL-3.0 许可证、第三方说明、贡献指南、行为准则、安全说明、引用信息和 issue 模板；原私有仓库保留不动"],
+    refs: "github.com/wujiajunhahah/aurora-x-rescue-rover · docs/ASSETS.md · NOTICE.md" }
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],

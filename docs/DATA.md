@@ -3,7 +3,7 @@
 图片、视频、标注文件不进 git。本文只记录约定和位置。
 
 ## 位置
-- 2026-11-30 第三轮数据集、权重、录像、离线 HTML 及相关材料在[私有仓库的 GitHub Release](https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v3-20261130)。
+- 2026-11-30 第三轮数据集、权重、录像、离线 HTML 及相关材料在[GitHub Release](https://github.com/wujiajunhahah/aurora-x-rescue-rover/releases/tag/v1.0.0)。
 - 共享网盘：（待填）
 
 ## 采集（装膜后的摄像头）
@@ -58,4 +58,4 @@ v4 换到家里另一个位置（逆光窗户、放白袋子的凳子、旁边�
 
 ## 2026-12-02 视觉第四轮
 
-`mannequin-cv-v4` 使用第三轮最佳权重继续训练。分支保存目标配置、固定校验值和同口径评估；匹配的权重存放在此私有仓库的发布附件中。[安装与评估](reports/mannequin-cv-v4-20261202/README.md)
+`mannequin-cv-v4` 使用第三轮最佳权重继续训练。分支保存目标配置、固定校验值和同口径评估；匹配的权重在 GitHub Release 附件中（`./scripts/get_assets.sh`）。[安装与评估](reports/mannequin-cv-v4-20261202/README.md)

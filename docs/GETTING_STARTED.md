@@ -20,10 +20,10 @@
 
 ## 安装与检查
 
-在有外网时安装Python 3.10+、Git并克隆仓库，私有仓库需要组员访问权限。
+在有外网时安装Python 3.10+、Git并克隆仓库。
 
 ```bash
-git clone --branch dev https://github.com/wujiajunhahah/low-visibility-search-car.git
+git clone https://github.com/wujiajunhahah/aurora-x-rescue-rover.git
 cd low-visibility-search-car
 ./scripts/setup.sh
 .venv/bin/pytest -q

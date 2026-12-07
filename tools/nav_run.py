@@ -1,6 +1,6 @@
 """在控制台上跑导航任务（站点式搜索，范围默认以起点为中心 3 m × 3 m）：模拟器演练，或真车。
 
-    cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
+    cd aurora-x-rescue-rover
     ../.venv/bin/python tools/nav_run.py                          # 控制台模拟器演练
     ../.venv/bin/python tools/nav_run.py --real --target mannequin-cv --budget-min 3
 

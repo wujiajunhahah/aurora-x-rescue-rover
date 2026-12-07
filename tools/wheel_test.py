@@ -1,6 +1,6 @@
 """四轮点动测试：每按一次回车，车往前转 0.5 s；q 退出。
 
-    "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/wheel_test.py"
+    .venv/bin/python tools/wheel_test.py
     ... wheel_test.py --motion backward --ms 300    # 换方向 / 时长
     ... wheel_test.py --mock                         # 不连车，用模拟器
 

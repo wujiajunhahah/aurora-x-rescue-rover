@@ -14,16 +14,16 @@
 2. `docs/ARCHITECTURE.md` — 模块划分与数据流
 3. `docs/HARDWARE_PROTOCOL.md` — 视频流、控制指令、引脚、串口共用等硬件事实
 4. `docs/WORKFLOW.md` — 分支、提交、PR 规则
-5. 官方资料在 `vendor/roboduino-v2/`（索引见 `docs/VENDOR_RESOURCES.md`）
+5. 厂商官方资料不在公开仓库里，从亚博官网下载后放在本地 `vendor/roboduino-v2/`（来源见 `docs/VENDOR_RESOURCES.md`）
 6. 需要背景时再看 `docs/planning/`（团队原始计划，**其中平台写的是 Zeus Car，实际是 Roboduino V2**，见 `docs/DECISIONS.md` D-001）
 
 ## 3. 硬规则（违反会损坏硬件或污染仓库）
-- **不要直接推送 `main` 和 `dev`**，也不要 force-push。所有改动走分支 + PR，PR 目标是 `dev`。
+- **不要直接推送 `main`**，也不要 force-push。所有改动走分支 + PR，PR 目标是 `main`（见 `CONTRIBUTING.md`）。
 - **运动指令必须可停**：任何会发送运动指令的程序，都必须在退出、异常、视频超时时发送停车 `$7,0,0,0#`。
   首次运行新的运动代码前，让小车**架空车轮**，并先只发短促指令（≤0.3 秒）。
 - **上传 Uno 固件前必须拔掉 WiFi 摄像头的串口线**（摄像头和 USB 共用 Uno 的串口 0/1，不拔会上传失败）。
   上传、烧录、会让小车动起来的操作，先向人类确认硬件处于安全状态，不要自行执行。
-- **不要提交**：新的模型权重、数据集、视频、WiFi 名称和密码、任何密钥。见 `.gitignore`（已入库的厂商资料和 `yolo26n.pt` 除外）。仓库必须保持私有。
+- **不要提交**：新的模型权重、数据集、视频、WiFi 名称和密码、任何密钥。见 `.gitignore`（`yolo26n.pt` 除外）。这是公开仓库：大文件放 GitHub Release 附件（`docs/ASSETS.md`），厂商资料不要提交。
 - 性能数字只写实测值并注明条件；文档里的目标值（如 10 FPS）不是成果。
 - 不要把开源库的功能写成团队原创；改动第三方库要在 `docs/DECISIONS.md` 记录。
 

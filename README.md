@@ -1,99 +1,153 @@
-# 低能见度视觉搜索小车
+# AURORA X · Rescue Rover
 
-给 Yahboom Roboduino V2 摄像头装一张固定模糊膜，在电脑端用 OpenCV 增强、YOLO26n 检测人偶，通过 WiFi 控制小车搜索、对准、靠近、停车，屏幕同步显示原画和增强检测结果。到达后按配置发出声光提示。
+**A low-cost car that finds a person through smoke-like blur, and stops right in front of them.**
 
-2026-11-30 已完成第三轮人偶模型的离线对照。各模块进度、真车记录和待验收事项见[项目状态](docs/PROJECT_STATUS.md)。
+English · [中文](README.zh-CN.md)
 
-> 私有仓库，组员需要 GitHub 访问权限。厂商资料、APP、原有模型和固定 Arduino 库都在仓库内。
+[![CI](https://github.com/wujiajunhahah/aurora-x-rescue-rover/actions/workflows/ci.yml/badge.svg)](https://github.com/wujiajunhahah/aurora-x-rescue-rover/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
-## 从零了解项目
+![AURORA X showcase cover](docs/showcase/AURORA-X-Preview.jpg)
 
-| 想了解什么 | 阅读入口 |
+We taped a fixed blur film over the camera of a Yahboom Roboduino V2 mecanum car to stand in for smoke and dust.
+A laptop sharpens the blurred video with OpenCV, finds a mannequin with a fine-tuned YOLO26n, and drives the car over WiFi
+in small, checked steps: **search → align → approach → stop**. Group 06, HKUST, Nov–Dec 2026.
+
+| See it | Link |
 |---|---|
-| 项目做什么、现在做到哪、接下来做什么 | [项目状态与证据](docs/PROJECT_STATUS.md) |
-| 第一次接手，如何阅读、安装、运行、找素材 | [新人接手指南](docs/GETTING_STARTED.md) |
-| 从建仓到真车测试，每次尝试和失败 | [全过程页面源文件](docs/history/index.html) · [在线全过程](https://search-car-demo.vercel.app/history/) |
-| 三轮人偶训练、最新权重、对照视频和离线 HTML | [第三轮报告](docs/reports/mannequin-v3-20261130/README.md) · [下载实验材料](https://github.com/wujiajunhahah/low-visibility-search-car/releases/tag/vision-mannequin-v3-20261130) |
-| 增强算法为什么这样选、全部参数和五段实验 | [视觉实验记录](docs/VISION_EXPERIMENTS.md) |
-| 看图、播放对照录像、提取视频/图表/逐帧数据 | [视觉技术图解版](https://vision-car-lab-114-126.gimson.chatgpt.site) · [素材位置](docs/DATA.md) |
-| 给做视频、PPT和讲解的组员交接 | [展示与通俗说明](docs/reports/视觉展示交接.md) |
-| 当前代码与硬件怎样连接 | [架构](docs/ARCHITECTURE.md) · [硬件协议](docs/HARDWARE_PROTOCOL.md) |
-| 图像增强和检测接入巡检的接口 | [识别模块对接](docs/VISION_INTERFACE.md) · [目标配置](config/targets.json) |
-| 手机/电脑操作、搜索、停车和声光 | [控制台](docs/APP.md) · [巡检](docs/PATROL.md) · [声光](docs/SIGNALS.md) |
-| 团队分工与协作 | [TEAM](docs/TEAM.md) · [WORKFLOW](docs/WORKFLOW.md) |
-| 官方接线、课程、APP、示例、原始方案 | [厂商资料](docs/VENDOR_RESOURCES.md) · [早期共识](docs/项目共识.md) |
-| AI 代理继续工作 | [AGENTS.md](AGENTS.md) |
-| 上车测试 | **[`docs/OPERATION.md`](docs/OPERATION.md)（操作手册：只讲怎么跑、有哪些功能；找人偶就一条命令 `tools/find.py`）** · 一页现场清单 [`FIELD_CHECKLIST.md`](docs/FIELD_CHECKLIST.md)（**队友第一次上手看它的 §0**；避障 + 识别 + 巡航一个指令：`./scripts/field_run.sh find.py --stage 3`） · 跑完复盘 `tools/replay.py all` |
-| 做导航（有障碍物） | [`docs/NAVIGATION_PLAN.md`](docs/NAVIGATION_PLAN.md)、`src/search_car/nav/` |
+| Final presentation (English, 3D replays, footage) | **https://search-car-showcase.vercel.app** · offline copy in [`docs/showcase/`](docs/showcase/README.md) |
+| Every attempt and failure, day by day (Chinese) | https://search-car-demo.vercel.app/history/ · source [`docs/history/index.html`](docs/history/index.html) |
+| 3D replay of the real search code in the simulator | https://search-car-demo.vercel.app/demo.html |
 
-## 已有成果与当前边界
+## Results
 
-- 视觉离线试验已有固定增强预设。原画五段195帧均未返回人框，增强后114正确40/40，126正确9/41、最长连续2帧，另外三段未检出。完整条件和失败尝试见视觉实验记录。
-- 团队真车记录包括乌龙茶瓶3/3到达，以及装膜人偶8轮中3轮到达。人偶近距离仍有框抖动和停车问题，D-025增加视觉到达与中位数修正，修改后待实车复测。记录见全过程页面及项目状态。
-- 固件v3、电脑/手机控制台、视频录制、目标配置和巡检代码已集成。超时停车、超声波、声光各项实车验收与跨场景稳定性继续按项目状态推进。
-- 第三轮微调在相同的 86 张历史留出图上命中 78 张，第二轮命中 36 张（置信度 0.25、IoU ≥ 0.50）。新录像收录的 66 张训练空场中，误报帧由 1 增至 5。第三轮权重供实机视觉预览，正式巡检仍用原版 YOLO26n。
-- 2026-11-30 方案 D 上真车：固件 v3 已烧录，超声波避障 3/3 停住，演示 4 轮到达装膜人偶（13.3 / 28.3 / 7.4 / 16.3 s，0 碰撞），见 docs/archive/EXPERIMENT_OOLONG.md。
-- 2026-12-01 找人偶收成一个指令 `tools/find.py --stage 1/2/3`（原地找 / 走着找 / 避障找，网页控制台同一套）。模拟器里三个阶段都到达，真车未测。
-- 2026-12-01 复盘工具 `tools/replay.py`：把录像和运行记录对齐，出关键时刻拼图、时间线和数字。用 11-30 三段真车录像查出：车贴近人偶后被一个低置信度小框带偏、改迈大步冲过头，当天修好（D-042），真车未测。
-- 2026-12-02 控制台模拟器照真车贴近人偶的样子出框、可以放障碍物；演示动画改成回放 find.py 三个阶段在模拟器里的真实运行，不再是手写的示意（D-043）。
+Measured numbers only. Each one names its conditions; sources are in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
+and the [decision log](docs/DECISIONS.md).
 
-## 快速开始
+| Result | Conditions |
+|---|---|
+| **4 / 4** stationary searches found the mannequin and arrived | Real car, blur film on, `mannequin-v6`, Dec 2 (11.9 / 22.5 / 34.3 / 18.9 s) |
+| **6 / 6** arrivals without a collision | Real car, Dec 2, after the one-big-lunge fix (D-047); stop distance about 5–10 cm by eye |
+| **20 / 20** simulated offices solved | 3 × 3 m area with a boundary; sonar alone got stuck in 16 of 20 (`tools/nav_eval.py`) |
+| **1.00** median actual ÷ commanded turn | 20 small "turn 15°" steps on the real car (D-050); before calibration a 90° turn came out at about 102° |
+| **40 / 40** frames detected after enhancement, **0 / 195** before | Vision clip 114 and five blurred clips, YOLO26n, conf 0.25 ([experiments](docs/VISION_EXPERIMENTS.md)) |
+| **73 / 86** held-out images detected by the demo weights | `mannequin-v6`, IoU ≥ 0.50, conf 0.25; round 3 got 78 / 86 but with 4× more stray boxes (D-049) |
 
-先在有外网时安装依赖。下面使用 macOS/Linux 的路径，Windows方法见新人指南。
+Not done: with the demo weights, walking search (stage 2) found the mannequin 0 / 3 times on the real car on Dec 2; it
+locked onto a strip of sunlight on a door instead. Obstacle search (stage 3) has only run in the simulator. See [what is still open](docs/PROJECT_STATUS.md#3-未验证--未解决).
 
-```bash
-git clone --branch dev https://github.com/wujiajunhahah/low-visibility-search-car.git
-cd low-visibility-search-car
-./scripts/setup.sh
-.venv/bin/pytest -q
-.venv/bin/ruff check .
+## How it works
+
+```
+ camera (320×240, ~6.6 fps, through blur film)
+   │ WiFi MJPEG
+   ▼
+ laptop ── enhance (local contrast normalise + letterbox) ── YOLO26n fine-tuned ── confirm over frames
+   │                                                                                   │
+   │  roam.py: where to look next (expanding square in 3 × 3 m)     patrol/: scan → align (≤15° per step,
+   │                                                                 check a new frame) → approach → arrive
+   ▼ WebSocket "$n,0,0,0#"
+ Uno firmware: timed pulses, stop on timeout, ultrasonic stop, obstacle cruise, lights and sound
 ```
 
-先运行模拟控制台，熟悉画面和按钮。访问终端打印的地址。
+The laptop decides; **the car keeps itself safe**. The firmware times every pulse and stops on its own when commands stop
+arriving or something is too close, and the laptop cannot override that. The car sends no sensor data back over WiFi, so
+the laptop only knows it moved by watching the picture. Details: [ARCHITECTURE](docs/ARCHITECTURE.md) ·
+[HARDWARE_PROTOCOL](docs/HARDWARE_PROTOCOL.md) · [PATROL](docs/PATROL.md) · [SIGNALS](docs/SIGNALS.md).
+
+## Try it without a car (5 minutes)
+
+macOS or Linux, Python 3.10+.
 
 ```bash
+git clone https://github.com/wujiajunhahah/aurora-x-rescue-rover.git
+cd aurora-x-rescue-rover
+./scripts/setup.sh                  # .venv + dependencies
+./scripts/get_assets.sh             # demo weights from the release, sha256-checked (~27 MB)
+.venv/bin/pytest -q                 # 180 tests, no hardware
 ./scripts/run_console.sh --mock --target mannequin-v6
 ```
 
-只观察真实摄像头的双画面对照时，电脑连接小车热点（FlClash 开着没关系，先关掉常用 WiFi 的自动加入），摆正镜头后运行。Q或Esc退出。
+Open the address it prints. The simulator stands in for the car and camera (with a mannequin and optional obstacles); use
+the joystick, or the **Find the mannequin** panel to run the same three-stage search the real car runs. From the terminal:
 
 ```bash
-.venv/bin/python tools/preview_live_compare.py
+.venv/bin/python tools/find.py --mock --yes --stage 1   # 1 search in place · 2 search on the move · 3 around obstacles
+.venv/bin/python tools/nav_eval.py                      # 20 random simulated offices
 ```
 
-实车巡检涉及运动，先按 [控制台操作说明](docs/APP.md) 和 [巡检说明](docs/PATROL.md) 确认固件版本、急停及场地，再启动控制流程。第一次运行新运动代码需架空车轮，固件上传前拔掉摄像头串口线。
+## Reproduce on the real car
 
-## 目录
-```
-AGENTS.md  CLAUDE.md        代理入口上下文
-docs/                       进度、架构、协议、流程、决策、原始计划
-firmware/car_wifi_control/  Uno 固件
-vendor/roboduino-v2/        官方资料、示例代码、驱动、APP、组装视频（仅限内部，仓库必须私有）
-models/yolo26n.pt           YOLO26n 预训练权重
-arduino-libs/               固定版本的开源 Arduino 库
-src/search_car/             电脑端 Python 包
-docs/viewer/                three.js：最终演示动画 demo.html（回放 find.py 在模拟器里的真实运行，tools/export_demo.py 导出）+ 3D 零件查看器（./tools/serve_viewer.sh）
-web/  src/search_car/server.py   手机/电脑控制台（./scripts/run_console.sh --mock），见 docs/APP.md
-src/search_car/patrol/     巡检扫描状态机（骨架 + 扫描/对准/靠近三阶段），见 docs/PATROL.md
-src/search_car/nav/         有障碍物场地的导航（仿真中），见 docs/NAVIGATION_PLAN.md
-config/targets.json         目标、检测器、增强、靠近参数（换目标只改这里）
-docs/history/               项目全过程页（时间线、误差、图片视频）
-tests/  tools/  scripts/    测试 / 需硬件的探测脚本 / 构建脚本
+1. **Hardware.** Yahboom Roboduino V2 mecanum kit (Arduino Uno + ESP32 WiFi camera on a pan servo, ultrasonic sensor,
+   RGB lights, buzzer). Put a fixed blur film over the lens. Vendor manuals: [VENDOR_RESOURCES](docs/VENDOR_RESOURCES.md).
+2. **Firmware.** `brew install arduino-cli`, then `./scripts/build_firmware.sh`. **Unplug the camera's serial cable before
+   uploading.** [SETUP](docs/SETUP.md)
+3. **Network.** Join the car's hotspot `Yahboom_ESP32_WIFI` and turn off auto-join for your usual WiFi;
+   `route -n get 192.168.4.1` must show `en0`.
+4. **Check.** `.venv/bin/python tools/ready_check.py --car` (network, camera, serial, weights).
+5. **Run.** Lift the wheels the first time. Then `.venv/bin/python tools/find.py --stage 1 --calibrate`.
+   Every run records video and adds a line to `captures/experiments/LOG.md`.
+6. **Review.** `.venv/bin/python tools/replay.py all` lines up video and logs into key-frame sheets and timelines.
+
+One-page field checklist: [FIELD_CHECKLIST](docs/FIELD_CHECKLIST.md). Operator manual: [OPERATION](docs/OPERATION.md).
+
+## Reproduce the vision results
+
+```bash
+./scripts/get_assets.sh data                  # v6 training set + the vision team's 86 held-out test images
+.venv/bin/python tools/train_target.py --name mannequin-v6 --imgsz 320 --batch 8   # retrains models/mannequin-v6.pt
 ```
 
-```text
-src/search_car/             增强、检测、取流、控车、巡检、服务和日志
-config/                     摄像头、巡检、目标注册配置
-web/                        手机/电脑控制台界面
-tools/                      实时预览、离线评测、手动调参、标定和训练工具
-tests/                      无硬件单元及仿真测试
-scripts/                    环境安装、控制台启动、固件编译
-firmware/                   小车固件v3
-docs/                       进度、操作、设计、实验和交接
-docs/history/               全过程页面及压缩配图
-docs/reports/               阶段报告、视觉数值证据、展示交接
-docs/viewer/                演示动画与3D查看器
-vendor/roboduino-v2/         官方资料、APP、驱动、示例
-models/yolo26n.pt           已有预训练权重
-captures/、runs/            本机素材与运行结果，下载入口见docs/DATA.md
+The exact data and settings of each round are in [DATA.md](docs/DATA.md). Every new weight is checked on the same 86 held-out images (IoU ≥ 0.50, conf 0.25 and 0.45) before it goes on the car.
+Testing only on our own home footage once hid a regression from 78 to 21 (D-049). Reports with metrics:
+[round 3](docs/reports/mannequin-v3-20261130/README.md) · [round 4](docs/reports/mannequin-cv-v4-20261202/README.md) ·
+[enhancement experiments](docs/VISION_EXPERIMENTS.md) · [data layout](docs/DATA.md). All files: [docs/ASSETS.md](docs/ASSETS.md).
+
+## How we got here
+
+Five weeks, 117 commits, 59 written decisions, 194 logged real-car runs. The short version:
+
+| Version | Idea | What the real car taught us |
+|---|---|---|
+| v1 · Nov 19 | Sweep the camera, then turn the body 0.7 × the angle | Found the target, lost it while turning |
+| v2 · Nov 23 | Align from the picture only | Still overshot: the car turned about 3× faster than assumed |
+| v3 · Nov 26 am | Turn model + visual compass + focus-of-expansion | Fine in simulation; on the car, 7 lost alignments |
+| v4 · Nov 26 pm | Centre the camera, ≤15° per step, check every step | 3 / 3 arrivals at a bottle |
+| Dec 1–2 | One command, three stages (`tools/find.py`); replay tool; mannequin weights v4 → v6 | 4 / 4 stationary arrivals, 6 / 6 without collision |
+
+Failures we kept on record: colour-based floor detection (white cabinets looked like floor), COCO "person" not seeing the
+mannequin at home but seeing a ladder, a 0.28-confidence box that made the car lunge past the target, and home-only testing
+that hid a weaker model. The full story, with photos and videos, is the [history page](https://search-car-demo.vercel.app/history/);
+the reasoning behind each change is in [DECISIONS.md](docs/DECISIONS.md) (D-001 … D-059).
+
+## Repository map
+
 ```
+src/search_car/        laptop side: camera, enhance, vision, patrol/, roam, nav/, server, mock simulator, replay
+firmware/              Uno firmware (v4)          web/        phone / laptop console
+config/                camera, patrol, targets    tools/      find, replay, calibration, training, evaluation
+tests/                 180 tests, no hardware     scripts/    setup, console, firmware build, asset download
+docs/                  status, architecture, protocol, decisions, reports, history page, showcase, 3D viewer
+arduino-libs/          pinned open-source Arduino libraries        models/yolo26n.pt   pretrained weights
+```
+
+Most docs are in Chinese; the showcase and this README are in English. Start with
+[GETTING_STARTED](docs/GETTING_STARTED.md). AI coding agents read [AGENTS.md](AGENTS.md).
+
+## Team
+
+| | Role |
+|---|---|
+| Wu Jiajun | Hardware and motion control: firmware, search, navigation, console |
+| Guo Zhenxuan | Computer vision: enhancement, detection, training, evaluation |
+| Chen Wenjie | Data and annotation, slide content |
+| Jiang Yue | Demo, video and presentation |
+
+## Contributing, license, citation
+
+Issues, questions and pull requests are welcome: see [CONTRIBUTING](CONTRIBUTING.md), the
+[Code of Conduct](CODE_OF_CONDUCT.md), and [SECURITY](SECURITY.md) (this code moves a real car).
+Questions go to [Discussions](https://github.com/wujiajunhahah/aurora-x-rescue-rover/discussions).
+
+Licensed under the [GNU AGPL-3.0](LICENSE). Third-party parts keep their own licenses: [NOTICE](NOTICE.md).
+If this helps your work, please cite it ([CITATION.cff](CITATION.cff)), and a ⭐ helps others find it.

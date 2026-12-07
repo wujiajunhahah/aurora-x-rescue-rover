@@ -1,0 +1,19 @@
+name: Idea or improvement / 想法和改进
+description: Suggest a change to the search, vision, firmware or docs. / 搜索、视觉、固件或文档的改进建议
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve? / 解决什么问题
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / 你的想法
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence / 依据
+      description: Measured numbers, a recording, a paper or a simulator run. We only claim measured results.

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussion / 提问和讨论
+    url: https://github.com/wujiajunhahah/aurora-x-rescue-rover/discussions
+    about: How do I run it, why did you choose X, can I use it for my project. / 怎么跑、为什么这样设计、能不能拿去用
+  - name: Live showcase / 在线展示页
+    url: https://search-car-showcase.vercel.app
+    about: The final English presentation with 3D replays and footage.

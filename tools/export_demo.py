@@ -1,6 +1,6 @@
 """演示动画的数据：用模拟器把 find.py 三个阶段各真跑一轮，逐帧轨迹压成 docs/viewer/data/*.json。
 
-    "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/export_demo.py"
+    .venv/bin/python tools/export_demo.py
     ... export_demo.py s2        # 只重录一个场景
 
 跑的是真实代码（find.py → roam → 控制台 → 巡检），只有车和摄像头是模拟器（src/search_car/mock.py）。

@@ -1,6 +1,6 @@
 """深度感知静态验收（车不动）：在已知距离摆障碍物，对比深度法给出的距离，并顺手标定地面几何。
 
-    cd "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car"
+    cd aurora-x-rescue-rover
     ../.venv/bin/python tools/depth_check.py
 
 控制台以 --no-drive 启动（车轮指令全部拒绝），舵机回正。每一轮：

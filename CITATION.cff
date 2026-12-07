@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this project, please cite it as below."
+title: "AURORA X Rescue Rover: a low-visibility visual search car"
+type: software
+authors:
+  - family-names: Wu
+    given-names: Jiajun
+  - family-names: Guo
+    given-names: Zhenxuan
+  - family-names: Chen
+    given-names: Wenjie
+  - family-names: Jiang
+    given-names: Yue
+repository-code: "https://github.com/wujiajunhahah/aurora-x-rescue-rover"
+url: "https://search-car-showcase.vercel.app"
+license: AGPL-3.0-only
+version: "1.0.0"
+date-released: "2026-12-08"
+keywords:
+  - robotics
+  - low visibility
+  - visual search
+  - YOLO
+  - image enhancement
+  - mecanum
+abstract: >-
+  A low-cost mecanum-wheel car with a blur film over its camera searches a 3 x 3 m area, finds a mannequin, and stops in
+  front of it. A laptop enhances the blurred video with OpenCV, detects the target with a fine-tuned YOLO26n, and drives
+  the car over WiFi in small, checked steps. Group 06, HKUST.

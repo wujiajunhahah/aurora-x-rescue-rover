@@ -20,11 +20,11 @@ data/
 # 演示动画的轨迹（模拟器导出，几十 KB，tools/export_demo.py）要入库
 !docs/viewer/data/
 datasets/
+.assets-cache/
 runs/
 *.mp4
 *.mov
 *.avi
-!vendor/**/*.mp4
 
 # 本地构建与敏感信息
 build/
@@ -34,6 +34,7 @@ build/
 *.local.json
 wifi_credentials.*
 
-# 超过 GitHub 单文件 100 MB 限制或可另行下载的厂商大文件（获取方式见 docs/VENDOR_RESOURCES.md）
+# 厂商资料不进公开仓库（获取方式见 docs/VENDOR_RESOURCES.md）
+vendor/
 *.STEP
 Arduino-ide*

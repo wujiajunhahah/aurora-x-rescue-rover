@@ -1,6 +1,6 @@
 """找人偶：唯一的指令。三个阶段一步一步来，路径一样，只差「怎么挪到下一个地方」。
 
-    "/Users/wujiajun/Downloads/TLE- PD/.venv/bin/python" "/Users/wujiajun/Downloads/TLE- PD/low-visibility-search-car/tools/find.py" --stage 1
+    .venv/bin/python tools/find.py --stage 1
     ... find.py --stage 2              # 走着找：一个地方扫满一整圈，没有就走一段（边走边扫）再扫，扩展方形绕着起点
     ... find.py --stage 3              # 避障找：固件避障巡航一直走，同时扫描识别，认出就停下靠近（D-052）
     ... find.py --stage 1 --calibrate  # 充完电 / 换了地面：先重新标定转速（回车后车原地小转几下；转角准，90° 才是 90°）
