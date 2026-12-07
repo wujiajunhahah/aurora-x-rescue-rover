@@ -127,6 +127,27 @@
     },
     "patrol": "mannequin"
   },
+  "mannequin-cv-v4": {
+    "note": "视觉第四轮，2026-12-02。在第三轮权重基础上加入新录像的标注。安装和评估见 docs/reports/mannequin-cv-v4-20261202/README.md。",
+    "detector": {
+      "kind": "yolo",
+      "weights": "mannequin-cv-v4.pt",
+      "classes": [
+        0
+      ],
+      "label": "mannequin",
+      "imgsz": 320,
+      "conf": 0.25,
+      "device": "cpu",
+      "enhance": "search_car.enhance:mannequin_114_input",
+      "letterbox": {
+        "scale": 0.65,
+        "pad_x": 60,
+        "pad_y": 35
+      }
+    },
+    "patrol": "mannequin"
+  },
   "bottle": {
     "note": "COCO 预训练 bottle 类。细长，超声波可能测不到：按框高判断远近，框高占画面 85% 视觉到达（约 25~30 cm）。2026-11-26 真车 3/3 到达",
     "detector": {
