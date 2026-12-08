@@ -891,7 +891,14 @@ const EVENTS = [
              "权重 5 个、数据集 2 个（含 86 张留出测试图）、真车录像和 194 次运行记录放进 GitHub Release，scripts/get_assets.sh 一条命令下载并核对 sha256",
              "补齐 AGPL-3.0 许可证、第三方说明、贡献指南、行为准则、安全说明、引用信息和 issue 模板；原私有仓库保留不动",
              "展示页 08 页 Thank you 旁边加了仓库二维码（点击也能打开），截图解码验证指向 github.com/wujiajunhahah/aurora-x-rescue-rover"],
-    refs: "github.com/wujiajunhahah/aurora-x-rescue-rover · docs/ASSETS.md · NOTICE.md" }
+    refs: "github.com/wujiajunhahah/aurora-x-rescue-rover · docs/ASSETS.md · NOTICE.md" },
+  { date: "2026-12-08", kind: "milestone", title: "运动控制八页按讲稿加关键词流程",
+    points: ["去掉每页右上角的讲解秒数，标题改用第一部分的黄色小标（MOTION CONTROL / 01…08），版式和颜色跟项目背景一致",
+             "每页标题下一行关键词，顺序跟 3 分钟讲稿一致，金色箭头连起来、落点标黄",
+             "03 规则表换成三张卡片（车上：反射 / 电脑：耐心 / 电脑替车兜底）；动画按屏幕高度定尺寸，修好窗口模式下框套框",
+             "05 按讲稿三句话分组：只靠超声波 16/20 卡住 → 加脱困 0 卡住但 15/20 跑出搜索区 → 加边界 20/20 找到",
+             "只改运动控制章节；演讲模式 1280×800 和 1440×860 下每页缩放 ≥0.95，WebKit 逐页无报错"],
+    refs: "html 分支 · docs/showcase/Search-Car-Showcase.html#motion" }
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
