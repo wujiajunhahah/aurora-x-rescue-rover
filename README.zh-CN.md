@@ -97,3 +97,14 @@ docs/viewer/                演示动画与3D查看器
 models/yolo26n.pt           已有预训练权重
 captures/、runs/            本机素材与运行结果，下载入口见docs/DATA.md
 ```
+
+## 团队
+
+HKUST 第 06 组，2026 年 11–12 月。
+
+| | 姓名 | GitHub | 分工 |
+|---|---|---|---|
+| <a href="https://github.com/wujiajunhahah"><img src="https://github.com/wujiajunhahah.png?size=96" width="48" height="48" alt="@wujiajunhahah"></a> | 吴嘉俊 | [@wujiajunhahah](https://github.com/wujiajunhahah) | 硬件与运动控制：固件、搜索、导航、控制台 |
+| <a href="https://github.com/GimmyBoy0328"><img src="https://github.com/GimmyBoy0328.png?size=96" width="48" height="48" alt="@GimmyBoy0328"></a> | 郭振轩 | [@GimmyBoy0328](https://github.com/GimmyBoy0328) | 计算机视觉：增强、检测、训练、评测 |
+| <a href="https://github.com/chen0621wen"><img src="https://github.com/chen0621wen.png?size=96" width="48" height="48" alt="@chen0621wen"></a> | 陈文婕 | [@chen0621wen](https://github.com/chen0621wen) | 数据与标注、幻灯片内容 |
+| <a href="https://github.com/yuej16806-beep"><img src="https://github.com/yuej16806-beep.png?size=96" width="48" height="48" alt="@yuej16806-beep"></a> | 江玥 | [@yuej16806-beep](https://github.com/yuej16806-beep) | 演示、视频与讲解 |
