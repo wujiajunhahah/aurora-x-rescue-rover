@@ -901,7 +901,12 @@ const EVENTS = [
     refs: "html 分支 · docs/showcase/Search-Car-Showcase.html#motion" },
   { date: "2026-12-08", kind: "milestone", title: "项目主片加入背景章",
     points: ["背景第 02 页内嵌项目主片，可从标题页或影片库打开。实车验证短片移至第 07 页，组员介绍移至第 08 页。"],
-    refs: "html 分支 · docs/showcase/Search-Car-Showcase.html#project-film" }
+    refs: "html 分支 · docs/showcase/Search-Car-Showcase.html#project-film" },
+  { date: "2026-12-08", kind: "fix", title: "展示页改成推送 html 分支自动发布",
+    points: ["振轩推了主片后线上没变：查出展示页的 Vercel 项目从没接 GitHub，之前每次都是命令行手动上传",
+             "现在接到 html 分支：谁推 html，Vercel 就把 docs/showcase/Search-Car-Showcase.html 发成首页；其他分支跳过构建",
+             "第一次从 GitHub 构建（提交 1dd5d26）后，线上文件和仓库逐字节一致；仓库里没有加任何配置文件"],
+    refs: "search-car-showcase.vercel.app · html 分支" }
 ];
 const VERS = [
   ["v1 · 11-19", "舵机 5 个视点扫 + 车身每次转 120°；对准按 0.7 × 偏角转车身", "假设转速 70°/s、转向方向和舵机方向都已知", "第一次真车：能确认目标，对准时丢失"],
