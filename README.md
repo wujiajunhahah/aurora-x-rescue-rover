@@ -136,12 +136,12 @@ Most docs are in Chinese; the showcase and this README are in English. Start wit
 
 ## Team
 
-| | Name | GitHub | Role |
-|---|---|---|---|
-| <a href="https://github.com/wujiajunhahah"><img src="https://github.com/wujiajunhahah.png?size=96" width="48" height="48" alt="@wujiajunhahah"></a> | Wu Jiajun | [@wujiajunhahah](https://github.com/wujiajunhahah) | Hardware and motion control: firmware, search, navigation, console |
-| <a href="https://github.com/GimmyBoy0328"><img src="https://github.com/GimmyBoy0328.png?size=96" width="48" height="48" alt="@GimmyBoy0328"></a> | Guo Zhenxuan | [@GimmyBoy0328](https://github.com/GimmyBoy0328) | Computer vision: enhancement, detection, training, evaluation |
-| <a href="https://github.com/chen0621wen"><img src="https://github.com/chen0621wen.png?size=96" width="48" height="48" alt="@chen0621wen"></a> | Chen Wenjie | [@chen0621wen](https://github.com/chen0621wen) | Data and annotation, slide content |
-| <a href="https://github.com/yuej16806-beep"><img src="https://github.com/yuej16806-beep.png?size=96" width="48" height="48" alt="@yuej16806-beep"></a> | Jiang Yue | [@yuej16806-beep](https://github.com/yuej16806-beep) | Demo, video and presentation |
+| Member | Role |
+|---|---|
+| <a href="https://github.com/wujiajunhahah"><img src="https://github.com/wujiajunhahah.png?size=96" width="48" height="48" alt="@wujiajunhahah"></a><br>**Wu Jiajun**<br>[@wujiajunhahah](https://github.com/wujiajunhahah) | Hardware and motion control: firmware, search, navigation, console |
+| <a href="https://github.com/GimmyBoy0328"><img src="https://github.com/GimmyBoy0328.png?size=96" width="48" height="48" alt="@GimmyBoy0328"></a><br>**Guo Zhenxuan**<br>[@GimmyBoy0328](https://github.com/GimmyBoy0328) | Computer vision: enhancement, detection, training, evaluation |
+| <a href="https://github.com/chen0621wen"><img src="https://github.com/chen0621wen.png?size=96" width="48" height="48" alt="@chen0621wen"></a><br>**Chen Wenjie**<br>[@chen0621wen](https://github.com/chen0621wen) | Data and annotation, slide content |
+| <a href="https://github.com/yuej16806-beep"><img src="https://github.com/yuej16806-beep.png?size=96" width="48" height="48" alt="@yuej16806-beep"></a><br>**Jiang Yue**<br>[@yuej16806-beep](https://github.com/yuej16806-beep) | Demo, video and presentation |
 
 ## Contributing, license, citation
 
